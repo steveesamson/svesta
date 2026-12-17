@@ -418,29 +418,26 @@ const onMore = () => accounts.more();
 
 Using `Resource`(we'll explain next), we can have the following:
 
-```js
-{#snippet resolve({ loading, data, error, page, pages }:StoreResult<Account>)}
+<!-- prettier-ignore -->
+```svelte
+{#snippet resolve({ loading, data, error, page, pages }: StoreResult<Account>)}
 	{#if data}
-		<AccountList users="{data}" />
+		<AccountList users={data} />
 		<div class="buttons">
-			<button onclick={handlePrev} disabled={ page === 1 }>Previous page</button>
-			<button onclick={handleNext} disabled={ page=== pages }>Next page</button>
-			<button onclick={onMore} disabled={page === pages}>
-				More(append to view)...
-			</button>
+			<button onclick={onPrev} disabled={page === 1}>Previous page</button>
+			<button onclick={onNext} disabled={page === pages}>Next page</button>
+			<button onclick={onMore} disabled={page === pages}>More (append to view)...</button>
 		</div>
 	{/if}
-
 	{#if loading}
 		<p class="spinner">Fetching data...</p>
-	{if}
+	{/if}
 	{#if error}
 		<p class="danger">Error: {error}</p>
-	{if}
+	{/if}
 {/snippet}
 
-<Resource store="{accounts}" {resolve} />
-</Account>
+<Resource store={accounts} {resolve} />
 ```
 
 - `.pageTo`: This synchronizes the store by fetching the page number passed. Pages below 1, or past the last page, are ignored. This is typically a `GET` scoped to the resource only. When this executes, it populates the store and notifies all views depending on the store for appropriate view updates.
@@ -616,33 +613,29 @@ const accounts = useStore<Account>('some');
 
 ```
 
-```js
-{#snippet resolve({ data, loading, error, page, pages }:StoreResult<Account
-	>)}
-
-	<AccountList users="{data}" />
+<!-- prettier-ignore -->
+```svelte
+{#snippet resolve({ data, loading, error, page, pages }: StoreResult<Account>)}
+	<AccountList users={data} />
 
 	{#if loading}
+		<p>Loading data...</p>
+	{/if}
 
-	<p>Loading data...</p>
+	{#if data}
+		<div class="buttons">
+			<button onclick={accounts.prev} disabled={page === 1}>Previous page</button>
+			<button onclick={accounts.next} disabled={page === pages}>Next page</button>
+			<button onclick={accounts.more} disabled={page === pages}>More (append to view)...</button>
+		</div>
+	{/if}
+	{#if error}
+		<h4>Oh, error?</h4>
+		<p>{error}</p>
+	{/if}
+{/snippet}
 
-	{/if} {#if data}
-	<div class="buttons">
-		<button onclick={accounts.prev} disabled={page === 1}>Previous page</button>
-		<button onclick={accounts.next } disabled={page === pages}>Next page</button>
-		<button onclick={accounts.more } disabled={ page === pages }>
-			more(append to view)...
-		</button>
-	</div>
-	{/if} {#if error}
-
-	<h4>Oh, error?</h4>
-	<p>{error}</p>
-
-	{/if} {/snippet}
-
-	<Resource store="{accounts}" resolve="{resolve}" />
-</Account>
+<Resource store={accounts} {resolve} />
 ```
 
 ### 5. useEvents

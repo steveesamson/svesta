@@ -5,6 +5,8 @@
 <meta property="og:title" content="Svesta home" />
 </svelte:head>
 
+<!-- Generated from README.md by `pnpm docs:sync`. Edit README.md instead. -->
+
 # svesta
 
 `svesta` - is a tiny `sve`lte `sta`te management library for `svelte/sveltekit`.
@@ -25,8 +27,8 @@ yarn add svesta
 
 Code written for 1.0.4 keeps working without changes. A few behaviors changed, mostly bug fixes:
 
-- **`Transport.instance({ fetch, beforeSend })` no longer changes the shared transport.** In 1.0.4, those values stuck for every later request. If you used it to add headers (an auth token, say) to all requests, including `useStore` ones, set `beforeSend` in `Transport.configure` instead. See "Per-request `instance({ fetch, beforeSend })`" under Transport below.
-- **On the server, `useStore` and `useEvents` no longer share instances between calls, and realtime does not start.** The browser is unchanged. See "2. Server-side rendering (SSR)" below.
+- **`Transport.instance({ fetch, beforeSend })` no longer changes the shared transport.** In 1.0.4, those values stuck for every later request. If you used it to add headers (an auth token, say) to all requests, including `useStore` ones, set `beforeSend` in `Transport.configure` instead. See Per-request `instance({ fetch, beforeSend })`.
+- **On the server, `useStore` and `useEvents` no longer share instances between calls, and realtime does not start.** The browser is unchanged. See Server-side rendering (SSR).
 - **`.on` returns a function that removes the listener.** Code that only calls `.on` is unaffected. Only code that implements `.on` itself (a mock `Store`, say) needs to return a function.
 - **Error responses:** `error` is the server's `error` or `message` from the response body when there is one, otherwise `"<path> - <status text>"` as before.
 - **`.filter` stays in place while paging, and `.search` waits 500ms after the last call before it requests.** A response that arrives after a newer one is ignored.
@@ -118,7 +120,6 @@ export const prerender = true;
 
 ```ts
 import { Transport } from 'svesta';
-
 // Just for news, as configured above
 const newsTransport = Transport.instance('news');
 ```
@@ -157,7 +158,7 @@ import type { PageLoad } from './$types.js';
 import { resultTransformer } from '..';
 
 export const load: PageLoad = async ({ fetch }) => {
-	// This is happening on the server and we have a ref to a fetch
+	// This is happening on the server/client and we have a ref to a fetch
 	// implementation, let's use it by passing it to the configure
 	// method of Transport
 
@@ -372,11 +373,9 @@ $effect(() => {
 {#if loading}
 	<p>Loading users...</p>
 {/if}
-
 {#if !!error}
 	<p>Error:{error}</p>
 {/if}
-
 {#if data }
 	{#each users as user}
 		<p>Name: {user.first_name} {user.last_name}</p>
@@ -425,29 +424,26 @@ const onMore = () => accounts.more();
 
 Using `Resource`(we'll explain next), we can have the following:
 
-```js
-{#snippet resolve({ loading, data, error, page, pages }:StoreResult<Account>)}
+<!-- prettier-ignore -->
+```svelte
+{#snippet resolve({ loading, data, error, page, pages }: StoreResult<Account>)}
 	{#if data}
-		<AccountList users="{data}" />
+		<AccountList users={data} />
 		<div class="buttons">
-
-			<button onclick={accounts.prev } disabled={page ===1 }>Previous page</button>
-			<button onclick={accounts.next } disabled={page===pages }>Next page</button>
-			<button onclick={accounts.more } disabled={ page === pages }>
-				more(append to view)...
-			</button>
-
+			<button onclick={onPrev} disabled={page === 1}>Previous page</button>
+			<button onclick={onNext} disabled={page === pages}>Next page</button>
+			<button onclick={onMore} disabled={page === pages}>More (append to view)...</button>
 		</div>
 	{/if}
 	{#if loading}
 		<p class="spinner">Fetching data...</p>
-	{if}
+	{/if}
 	{#if error}
 		<p class="danger">Error: {error}</p>
-	{if}
+	{/if}
 {/snippet}
 
-<Resource store="{accounts}" {resolve} />
+<Resource store={accounts} {resolve} />
 ```
 
 - `.pageTo`: This synchronizes the store by fetching the page number passed. Pages below 1, or past the last page, are ignored. This is typically a `GET` scoped to the resource only. When this executes, it populates the store and notifies all views depending on the store for appropriate view updates.
@@ -623,31 +619,29 @@ const accounts = useStore<Account>('some');
 
 ```
 
-```js
-{#snippet resolve({ data, loading, error, page, pages }:StoreResult<Account>)}
-
-	<AccountList users="{data}" />
+<!-- prettier-ignore -->
+```svelte
+{#snippet resolve({ data, loading, error, page, pages }: StoreResult<Account>)}
+	<AccountList users={data} />
 
 	{#if loading}
-	<p>Loading data...</p>
+		<p>Loading data...</p>
 	{/if}
 
 	{#if data}
 		<div class="buttons">
-			<button onclick={accounts.prev } disabled={page ===1 }>Previous page</button>
-			<button onclick={accounts.next } disabled={page===pages }>Next page</button>
-			<button onclick={accounts.more } disabled={ page === pages }>
-				more(append to view)...
-			</button>
+			<button onclick={accounts.prev} disabled={page === 1}>Previous page</button>
+			<button onclick={accounts.next} disabled={page === pages}>Next page</button>
+			<button onclick={accounts.more} disabled={page === pages}>More (append to view)...</button>
 		</div>
 	{/if}
 	{#if error}
-	<h4>Oh, error?</h4>
-	<p>{error}</p>
+		<h4>Oh, error?</h4>
+		<p>{error}</p>
 	{/if}
 {/snippet}
 
-<Resource store="{accounts}" resolve="{resolve}" />
+<Resource store={accounts} {resolve} />
 ```
 
 ### 5. useEvents

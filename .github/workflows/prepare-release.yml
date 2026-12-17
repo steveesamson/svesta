@@ -1,0 +1,110 @@
+name: Prepare release
+
+# Step 1 of a release. Start it from the Actions tab and choose the bump.
+#
+# It checks the bump is allowed (scripts/release-check.mjs), bumps the version,
+# formats the docs, rebuilds the docs site with the new version, runs the
+# checks and opens a "Release vX.Y.Z" pull request. Merging that pull request
+# publishes to npm and creates the GitHub Release (publish.yml).
+#
+# Needs "Allow GitHub Actions to create and approve pull requests" turned on in
+# the repository's Settings → Actions → General.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major]
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    env:
+      BUMP: ${{ inputs.bump }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          # Full history and tags, to compare against the last release.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check package.json is at the latest release
+        run: |
+          PUBLISHED="$(npm view svesta version)"
+          CURRENT="$(node -p "require('./package.json').version")"
+          if [ "$PUBLISHED" != "$CURRENT" ]; then
+            echo "::error::package.json is at $CURRENT but npm has $PUBLISHED. Release or revert $CURRENT first."
+            exit 1
+          fi
+          echo "BASE_VERSION=$PUBLISHED" >> "$GITHUB_ENV"
+
+      - name: Check the bump is allowed
+        run: |
+          set +e
+          node scripts/release-check.mjs --bump "$BUMP" --base-version "$BASE_VERSION" \
+            --summary "$RUNNER_TEMP/release-check.md"
+          code=$?
+          cat "$RUNNER_TEMP/release-check.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
+          exit $code
+
+      - name: Bump the version
+        run: |
+          npm version "$BUMP" --no-git-tag-version
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      # prebuild regenerates src/routes/+page.md from README.md; the build then
+      # writes docs/ with the new version.
+      - name: Format docs and rebuild the docs site
+        run: |
+          pnpm exec prettier --write README.md
+          pnpm build
+
+      - run: pnpm run check
+      - run: pnpm run lint
+      - run: pnpm test
+
+      - name: Open the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BRANCH="release/v$VERSION"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "::error::Branch $BRANCH already exists. Merge or delete its pull request first."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add -A
+          git commit -m "Release v$VERSION"
+          git push origin "$BRANCH"
+          {
+            echo "Bumps svesta from $BASE_VERSION to $VERSION ($BUMP), with the docs site rebuilt for $VERSION."
+            echo
+            echo "Merging this publishes svesta@$VERSION to npm and creates the v$VERSION GitHub Release."
+            echo
+            cat "$RUNNER_TEMP/release-check.md"
+          } > "$RUNNER_TEMP/pr-body.md"
+          gh pr create --base main --head "$BRANCH" --title "Release v$VERSION" \
+            --body-file "$RUNNER_TEMP/pr-body.md"
