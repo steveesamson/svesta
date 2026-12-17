@@ -1,10 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeFakeSocket, fakeFetch } from './helpers.js';
 
 const socket = makeFakeSocket();
 vi.mock('socket.io-client', () => ({ io: vi.fn(() => socket) }));
 
+const { io } = await import('socket.io-client');
 const { Transport } = await import('../transport.js');
+
+const realTime = { transports: ['websocket' as const] };
+
+beforeEach(() => {
+	vi.mocked(io).mockClear();
+	socket.disconnect.mockClear();
+});
 
 describe('realtime comets', () => {
 	it('delivers comets to store listeners when socket.io calls the handler', async () => {
@@ -12,7 +20,7 @@ describe('realtime comets', () => {
 			BASE_URL: 'http://api.test',
 			context: 'rt',
 			fetch: fakeFetch(),
-			realTime: { transports: ['websocket'] }
+			realTime
 		});
 		const onComets = vi.fn();
 		t.onCometsNotify({ store: 'users', listenerID: 'l1', onComets });
@@ -23,5 +31,52 @@ describe('realtime comets', () => {
 		socket.handlers['comets'].call(socket, comet);
 
 		expect(onComets).toHaveBeenCalledWith(comet);
+	});
+});
+
+describe('realtime connection', () => {
+	it('connects to the page origin when BASE_URL is relative', async () => {
+		const t = Transport.configure({
+			BASE_URL: '/api',
+			context: 'rt-rel',
+			fetch: fakeFetch(),
+			realTime
+		});
+
+		await t.switchToRealTime();
+
+		expect(io).toHaveBeenCalledWith(window.location.origin, expect.anything());
+	});
+
+	it('goes back to fetch when the socket disconnects', async () => {
+		const fetch = fakeFetch(() => ({ data: [] }));
+		const t = Transport.configure({
+			BASE_URL: 'http://api.test',
+			context: 'rt-drop',
+			fetch,
+			realTime
+		});
+		await t.switchToRealTime();
+		socket.handlers['connect'].call(socket);
+
+		socket.handlers['disconnect'].call(socket, 'transport close');
+		await t.sync('/users', 'get');
+
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(socket.emit).not.toHaveBeenCalled();
+	});
+
+	it('disconnects the socket on destroy', async () => {
+		const t = Transport.configure({
+			BASE_URL: 'http://api.test',
+			context: 'rt-destroy',
+			fetch: fakeFetch(),
+			realTime
+		});
+		await t.switchToRealTime();
+
+		t.destroy();
+
+		expect(socket.disconnect).toHaveBeenCalledTimes(1);
 	});
 });

@@ -31,13 +31,12 @@ type GetStore<T extends WithID> = {
 	queryTransformer: StoreQueryTransformer;
 };
 
-const transformers = {
-	resultTransformer: <P extends WithID>(raw: Params) => {
-		return raw as StoreResult<P>;
-	},
-	queryTransformer: <T>(raw: Params) => {
-		return raw as T;
-	}
+const transformers: {
+	resultTransformer: StoreResultTransformer<WithID>;
+	queryTransformer: StoreQueryTransformer;
+} = {
+	resultTransformer: (raw: Params) => raw as StoreResult<WithID>,
+	queryTransformer: (raw: Params) => raw
 };
 
 
@@ -370,11 +369,12 @@ const getStore = <T extends WithID>({
 		(listeners[event] || []).forEach((f: (data: T) => void) => f(data));
 	};
 	const startListening = () => {
-		const canAdd = (_data: Params) => {
-			const reducer = (accum: boolean, next: string) => accum && params[next] == _data[next];
-
-			return Object.entries(params).length > 0 ? Object.keys(params).reduce(reducer, true) : true;
-		};
+		// Query keys that shape the list rather than describe a record.
+		const listKeys = ['limit', 'offset', 'page', 'orderBy', 'orderDirection', 'search', 'includes'];
+		const canAdd = (_data: Params) =>
+			Object.keys(params)
+				.filter((key) => !listKeys.includes(key))
+				.every((key) => params[key] == _data[key]);
 		const storeTracker = {
 			store: namespace,
 			listenerID: resultKey,
@@ -473,7 +473,7 @@ export const useStore = <T extends WithID>(
 			transportContext: 'default',
 			includes: '',
 			initData: {} as StoreResult<T>,
-			resultTransformer: transformers.resultTransformer,
+			resultTransformer: transformers.resultTransformer as StoreResultTransformer<T>,
 			queryTransformer: transformers.queryTransformer
 		},
 		...(props ?? {})

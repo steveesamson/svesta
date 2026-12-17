@@ -123,3 +123,27 @@ describe('useStore events', () => {
 		expect(b).not.toHaveBeenCalled();
 	});
 });
+
+describe('useStore live creates', () => {
+	it('adds a created record when store params include paging keys', async () => {
+		const fetch = fakeFetch(() => ({ data: [], recordCount: 0, page: 1 }));
+		const t = Transport.configure({
+			BASE_URL: 'http://api.test',
+			context: 'canadd',
+			fetch,
+			realTime: { transports: ['websocket'] }
+		});
+		const s = useStore<Item>('canadd-items', {
+			transportContext: 'canadd',
+			params: { limit: 10, role: 'admin' }
+		});
+		await s.sync();
+
+		t.onComets({ room: 'canadd-items', verb: 'create', data: { id: 9, role: 'admin' } });
+		await flush();
+		t.onComets({ room: 'canadd-items', verb: 'create', data: { id: 10, role: 'user' } });
+		await flush();
+
+		expect(s.result.data?.map((r) => r.id)).toEqual([9]);
+	});
+});

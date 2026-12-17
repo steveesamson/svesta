@@ -1,6 +1,5 @@
 import type { Params } from './types/index.js';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 export const makeName = function (str: string) {
 	str = str + '';
 	const index = str.indexOf('_');

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { base } from '$app/paths';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { LayoutProps } from './$types.js';
 	import Offline from '$lib/components/offline.svelte';
@@ -15,8 +15,8 @@
 			<strong>Svesta</strong>
 			<em>Svelte state library: v{data.version}</em>
 		</div>
-		<a href={`${base}/`} title="Svesta Docs" class={{ active: path === '/' }}>Svesta Docs</a>
-		<a href={`${base}/demo`} title="Svesta Demo" class={{ active: path === '/demo' }}>Svesta Demo</a
+		<a href={resolve('/')} title="Svesta Docs" class={{ active: path === '/' }}>Svesta Docs</a>
+		<a href={resolve('/demo')} title="Svesta Demo" class={{ active: path === '/demo' }}>Svesta Demo</a
 		>
 	</nav>
 </header>

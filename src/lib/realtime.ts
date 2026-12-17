@@ -2,42 +2,49 @@
 import { network } from './network.svelte.js';
 import type { Params, HTTPMethod, TransportResponse } from './types/index.js';
 import type { Comet, InternalTransportType } from './types/internal.js';
+import type { Socket } from 'socket.io-client';
 
-export const useRealtime = async (transport: InternalTransportType) => {
+export const useRealtime = async (
+	transport: InternalTransportType
+): Promise<Socket | undefined> => {
 	try {
-		const ioClient = await import('socket.io-client');
-		const { io } = ioClient;
+		const { io } = await import('socket.io-client');
 		const { BASE_URL, DEBUG, realTime = undefined } = transport.config;
-		 if(!realTime){
-            return;
-        }
-		const url = new URL(BASE_URL);
-        const { REALTIME_BASE_URL = url.origin, ...rt} = realTime;
-        const socket = io(`${REALTIME_BASE_URL}`, rt); //['polling','websocket'];
+		if (!realTime) {
+			return;
+		}
+		const { REALTIME_BASE_URL, ...rt } = realTime;
+		// A relative BASE_URL resolves against the page's address.
+		const socketUrl = REALTIME_BASE_URL ?? new URL(BASE_URL, globalThis.location?.href).origin;
+		const socket = io(socketUrl, rt);
 
 		socket.on('connect', function () {
-			transport.syncer = function<K = Params>(url: string, method: HTTPMethod, params?: Params) {
+			transport.syncer = function <K = Params>(url: string, method: HTTPMethod, params?: Params) {
 				if (!network.status.online) {
 					network.qeueuRefresh();
 					return Promise.resolve({ error: 'You seem to be offline :)', status: 404 });
 				}
-				return new Promise((resolve) => {
+				return new Promise<TransportResponse<K>>((resolve) => {
 					try {
 						const data = { ...params, __client_time: new Date().toISOString() };
 						socket.emit(method, { path: url, data }, (m: TransportResponse<K>) => {
 							if (DEBUG) {
-                                console.log('RealTime Result: ', { m, url, method, data });
-                            }
-							resolve(m as Response);
+								console.log('RealTime Result: ', { m, url, method, data });
+							}
+							resolve(m);
 						});
 					} catch (e: any) {
 						if (DEBUG) {
-                            console.log('RealTime Error: ', { error: e.toString(),  url, method,  params} );
-                        }
+							console.log('RealTime Error: ', { error: e.toString(), url, method, params });
+						}
 						resolve({ error: e.toString(), status: 500 });
 					}
 				});
 			};
+		});
+		// Without a connection, emits would wait for a reconnect; use fetch meanwhile.
+		socket.on('disconnect', () => {
+			transport.syncer = (url, method, params) => transport.fetch(url, method, params);
 		});
 		socket.on('comets', (comets: Comet) => transport.onComets(comets));
 		return socket;

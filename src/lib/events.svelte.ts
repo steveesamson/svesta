@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { UseEvent, UseEventProps } from './types/index.js';
 
+// A plain registry of event objects; each one holds its own $state.
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
 const eventMap = new Map();
 
 export const useEvents = <T = any>(type: string, defaultValue?: T): UseEvent<T> => {

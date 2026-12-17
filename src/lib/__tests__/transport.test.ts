@@ -88,3 +88,81 @@ describe('Transport headers', () => {
 		expect(headers['authorization']).toBe('Bearer t');
 	});
 });
+
+describe('Transport requests', () => {
+	it('uploads with PUT when the form has an id, POST otherwise', async () => {
+		const fetch = fakeFetch();
+		const t = Transport.configure({ BASE_URL: 'http://api.test', context: 'upload', fetch });
+
+		const withId = new FormData();
+		withId.append('id', '5');
+		await t.upload('/files', withId as unknown as Params);
+		await t.upload('/files', new FormData() as unknown as Params);
+
+		expect(fetch.mock.calls[0][1]?.method).toBe('put');
+		expect(fetch.mock.calls[1][1]?.method).toBe('post');
+	});
+
+	it("returns the server's error message from an error response", async () => {
+		const fetch = vi.fn(
+			async () =>
+				({
+					ok: false,
+					status: 422,
+					statusText: 'Unprocessable Entity',
+					json: async () => ({ error: 'email is taken' })
+				}) as Response
+		);
+		const t = Transport.configure({ BASE_URL: 'http://api.test', context: 'err-body', fetch });
+
+		const res = await t.post('/users', { email: 'a@b.c' });
+
+		expect(res.status).toBe(422);
+		expect(res.error).toBe('email is taken');
+	});
+
+	it('falls back to the status text when the error body has no message', async () => {
+		const fetch = vi.fn(
+			async () =>
+				({
+					ok: false,
+					status: 500,
+					statusText: 'Server Error',
+					json: async () => {
+						throw new Error('not json');
+					}
+				}) as unknown as Response
+		);
+		const t = Transport.configure({ BASE_URL: 'http://api.test', context: 'err-none', fetch });
+
+		const res = await t.get('/users');
+
+		expect(res.error).toBe('/users - Server Error');
+	});
+
+	it('encodes nested GET params as JSON instead of [object Object]', async () => {
+		const fetch = fakeFetch();
+		const t = Transport.configure({ BASE_URL: 'http://api.test', context: 'nested', fetch });
+
+		await t.get('/users', { where: { age: 3 }, name: 'x' });
+
+		const url = new URL(String(fetch.mock.calls[0][0]));
+		expect(url.searchParams.get('where')).toBe('{"age":3}');
+		expect(url.searchParams.get('name')).toBe('x');
+	});
+
+	it('keeps headers given as a Headers instance', async () => {
+		const fetch = fakeFetch();
+		const t = Transport.configure({
+			BASE_URL: 'http://api.test',
+			context: 'headers-obj',
+			fetch,
+			init: { headers: new Headers({ 'x-app': 'svesta' }) }
+		});
+
+		await t.get('/a');
+
+		const headers = fetch.mock.calls[0][1]?.headers as Params;
+		expect(headers['x-app']).toBe('svesta');
+	});
+});

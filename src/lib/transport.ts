@@ -23,6 +23,17 @@ const transportsMap: Params<InternalTransportType> = {};
 export const NETWORK_LOADING = 'loading';
 // Requests in flight across all transports; they share one loading flag.
 let inFlight = 0;
+// The error or message string from an error response's JSON body, if any.
+const errorMessage = async (resp: Response): Promise<string | undefined> => {
+	try {
+		const body = await resp.json();
+		const message = body?.error ?? body?.message;
+		return typeof message === 'string' && message ? message : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
 const withFetch =
 	(transport: InternalTransportType) =>
 		async <K = Params>(
@@ -58,22 +69,24 @@ const withFetch =
 			}
 			const hasBody = ['post', 'put', 'upload'].includes(method.toLowerCase());
 			// Copy the headers so beforeSend cannot change the shared config.
-			const headers: Params = { ...((base.headers as Params) || {}) };
+			// Headers also accepts a Headers instance or [name, value] pairs.
+			const headers: Params = Object.fromEntries(new Headers(base.headers ?? {}).entries());
 			beforeSend?.(headers);
 			init.headers = headers;
 
 			if (!hasBody) {
-				url = params ? [url, new URLSearchParams(params).toString()].join('?') : url;
+				const qs = toQueryString(params);
+				url = qs ? `${url}?${qs}` : url;
 				init.method = method;
 			} else if (isUpload) {
-				const formData = params! as FormData;
+				const formData = params as unknown as FormData;
 				formData.append('__client_time', new Date().toISOString());
-				const { ['content-type']: _, ...rest } = init.headers || {};
-				init.headers = rest;
-				init.body = formData as unknown as BodyInit;
-				init.method = formData?.id ? 'put' : 'post';
+				// Let fetch set the multipart content-type with its boundary.
+				delete headers['content-type'];
+				init.body = formData;
+				init.method = formData.get('id') ? 'put' : 'post';
 			} else {
-				const { ['content-type']: cType } = init.headers || {};
+				const cType = headers['content-type'];
 				init.method = method;
 				const data = { ...(params || {}), __client_time: new Date().toISOString() };
 				init.body = JSON.stringify(data);
@@ -92,7 +105,7 @@ const withFetch =
 				const resp = await _fetch(remote, init);
 				const status = resp.status;
 				if (!resp.ok) {
-					const error = `${url} - ${resp.statusText}`;
+					const error = (await errorMessage(resp)) ?? `${url} - ${resp.statusText}`;
 					console.log('Error: ', error);
 					return { error, status };
 				}
@@ -156,14 +169,21 @@ class TransportImpl implements InternalTransportType {
 
 	destroy() {
 		this.syncer = withFetch(this);
+		this.socket?.disconnect();
 		this.socket = null;
+		this.connecting = null;
 	}
 
-	async switchToRealTime() {
+	// Shared by every store that switches while the socket is being set up.
+	private connecting: Promise<void> | null = null;
+
+	switchToRealTime(): Promise<void> {
 		const { realTime } = this.config;
-		if (realTime && !this.socket) {
-			this.socket = await useRealtime(this);
-		}
+		if (!realTime || this.socket) return Promise.resolve();
+		this.connecting ??= useRealtime(this).then((socket) => {
+			this.socket = socket ?? null;
+		});
+		return this.connecting;
 	}
 
 	onCometsNotify(listener: StoreListener): void {
