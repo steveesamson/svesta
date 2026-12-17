@@ -39,7 +39,6 @@ const transformers: {
 	queryTransformer: (raw: Params) => raw
 };
 
-
 // Store state by resultKey, so components asking for the same list share it.
 // Browser only: on the server this module outlives a request, and a cached
 // store would hand one user's data to the next request.
@@ -312,7 +311,7 @@ const getStore = <T extends WithID>({
 
 	const post = async <K>(postUrl: string, changes: Params): Promise<TransportResponse<K>> => {
 		const hasData = 'data' in changes;
-		const payload = hasData? changes : { data: changes} 
+		const payload = hasData ? changes : { data: changes };
 		return await transport.post<K>(`${url}${postUrl}`, payload);
 	};
 	const get = async <K>(getUrl: string, param: Params): Promise<TransportResponse<K>> => {
@@ -329,12 +328,12 @@ const getStore = <T extends WithID>({
 		return { error, status };
 	};
 	const save = async (changes: T): Promise<TransportResponse<T>> => {
-
 		const hasData = 'data' in changes;
-		const delta = hasData? changes.data : changes; 
-        const payload = hasData? changes : { data: changes };
-        const mtd = delta.id ? 'put' : 'post', _url = delta.id ? `${url}/${delta.id}` : url;
-        const { error, status, data } = await transport.sync(_url, mtd, payload);
+		const delta = hasData ? changes.data : changes;
+		const payload = hasData ? changes : { data: changes };
+		const mtd = delta.id ? 'put' : 'post',
+			_url = delta.id ? `${url}/${delta.id}` : url;
+		const { error, status, data } = await transport.sync(_url, mtd, payload);
 
 		let message;
 
@@ -483,7 +482,6 @@ export const useStore = <T extends WithID>(
 		...(props ?? {})
 	};
 
-
 	let orderBy = '',
 		order;
 	const reverse = resourceName.indexOf('~') === 0;
@@ -560,11 +558,13 @@ export const useStore = <T extends WithID>(
 		resultTransformer,
 		queryTransformer
 	});
-}
+};
 
-export const useGlobalResultTransformer = <T extends WithID>(transformer: StoreResultTransformer<T>) => {
+export const useGlobalResultTransformer = <T extends WithID>(
+	transformer: StoreResultTransformer<T>
+) => {
 	transformers.resultTransformer = transformer;
-}
+};
 export const useGlobalQueryTransformer = (transformer: StoreQueryTransformer) => {
 	transformers.queryTransformer = transformer;
-}
+};

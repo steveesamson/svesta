@@ -17,8 +17,8 @@ import { toQueryString } from './utils.js';
 
 export const contentType: ContentTypes = {
 	ApplicationJson: 'application/json',
-	FormURLEncoded: 'application/x-www-form-urlencoded',
-}
+	FormURLEncoded: 'application/x-www-form-urlencoded'
+};
 const transportsMap: Params<TransportImpl> = {};
 export const NETWORK_LOADING = 'loading';
 // Requests in flight across all transports; they share one loading flag.
@@ -38,97 +38,99 @@ const errorMessage = async (resp: Response): Promise<string | undefined> => {
 type FetchTarget = Pick<InternalTransportType, 'config' | 'loading'>;
 const withFetch =
 	(transport: FetchTarget) =>
-		async <K = Params>(
-			url: string,
-			method: HTTPMethod,
-			params: Params | undefined = undefined
-		): Promise<TransportResponse<K>> => {
-			if (!network.status.online) {
-				network.qeueuRefresh();
-				return Promise.resolve({ error: 'You seem to be offline :)', status: 404 });
+	async <K = Params>(
+		url: string,
+		method: HTTPMethod,
+		params: Params | undefined = undefined
+	): Promise<TransportResponse<K>> => {
+		if (!network.status.online) {
+			network.qeueuRefresh();
+			return Promise.resolve({ error: 'You seem to be offline :)', status: 404 });
+		}
+		const isUpload = method.toLowerCase() === 'upload';
+
+		// const { BASE_URL, init = {}, beforeSend } = transport.config;
+		const { BASE_URL, init: base = {}, beforeSend } = transport.config;
+		const init = { ...base };
+		let { fetch: _fetch } = transport.config;
+
+		if (!BASE_URL) {
+			console.warn(
+				'You did not set the BASE_URL on Transport before invoking methods; this might break your requests. I hope this is deliberate and you are passing url as FQDN plus paths.'
+			);
+		}
+		if (!_fetch && typeof window !== 'undefined') {
+			_fetch = window.fetch;
+		}
+		if (!_fetch) {
+			return Promise.resolve({
+				error:
+					'You seem to be invoking methods on Transport from server; pass down fetch from your view +page.[t/j]s :)',
+				status: 500
+			});
+		}
+		const hasBody = ['post', 'put', 'upload'].includes(method.toLowerCase());
+		// Copy the headers so beforeSend cannot change the shared config.
+		// Headers also accepts a Headers instance or [name, value] pairs.
+		const headers: Params = Object.fromEntries(new Headers(base.headers ?? {}).entries());
+		beforeSend?.(headers);
+		init.headers = headers;
+
+		if (!hasBody) {
+			const qs = toQueryString(params);
+			url = qs ? `${url}?${qs}` : url;
+			init.method = method;
+		} else if (isUpload) {
+			const formData = params as unknown as FormData;
+			formData.append('__client_time', new Date().toISOString());
+			// Let fetch set the multipart content-type with its boundary.
+			delete headers['content-type'];
+			init.body = formData;
+			init.method = formData.get('id') ? 'put' : 'post';
+		} else {
+			const cType = headers['content-type'];
+			init.method = method;
+			const data = { ...(params || {}), __client_time: new Date().toISOString() };
+			init.body = JSON.stringify(data);
+			if (cType === contentType.FormURLEncoded) {
+				init.body = toQueryString(data);
 			}
-			const isUpload = method.toLowerCase() === 'upload';
+		}
 
-			// const { BASE_URL, init = {}, beforeSend } = transport.config;
-			const { BASE_URL, init: base = {}, beforeSend } = transport.config;
-			const init = { ...base };
-			let { fetch: _fetch } = transport.config;
+		const remote = `${BASE_URL}${url}`;
+		inFlight += 1;
+		transport.loading.value = true;
 
-			if (!BASE_URL) {
-				console.warn(
-					'You did not set the BASE_URL on Transport before invoking methods; this might break your requests. I hope this is deliberate and you are passing url as FQDN plus paths.'
-				);
-			}
-			if (!_fetch && typeof window !== 'undefined') {
-				_fetch = window.fetch;
-			}
-			if (!_fetch) {
-				return Promise.resolve({
-					error:
-						'You seem to be invoking methods on Transport from server; pass down fetch from your view +page.[t/j]s :)',
-					status: 500
-				});
-			}
-			const hasBody = ['post', 'put', 'upload'].includes(method.toLowerCase());
-			// Copy the headers so beforeSend cannot change the shared config.
-			// Headers also accepts a Headers instance or [name, value] pairs.
-			const headers: Params = Object.fromEntries(new Headers(base.headers ?? {}).entries());
-			beforeSend?.(headers);
-			init.headers = headers;
-
-			if (!hasBody) {
-				const qs = toQueryString(params);
-				url = qs ? `${url}?${qs}` : url;
-				init.method = method;
-			} else if (isUpload) {
-				const formData = params as unknown as FormData;
-				formData.append('__client_time', new Date().toISOString());
-				// Let fetch set the multipart content-type with its boundary.
-				delete headers['content-type'];
-				init.body = formData;
-				init.method = formData.get('id') ? 'put' : 'post';
-			} else {
-				const cType = headers['content-type'];
-				init.method = method;
-				const data = { ...(params || {}), __client_time: new Date().toISOString() };
-				init.body = JSON.stringify(data);
-				if (cType === contentType.FormURLEncoded) {
-					init.body = toQueryString(data);
-				}
-
+		try {
+			const resp = await _fetch(remote, init);
+			const status = resp.status;
+			if (!resp.ok) {
+				const error = (await errorMessage(resp)) ?? `${url} - ${resp.statusText}`;
+				console.log('Error: ', error);
+				return { error, status };
 			}
 
-			const remote = `${BASE_URL}${url}`;
-			inFlight += 1;
-			transport.loading.value = true;
-
-			try {
-
-				const resp = await _fetch(remote, init);
-				const status = resp.status;
-				if (!resp.ok) {
-					const error = (await errorMessage(resp)) ?? `${url} - ${resp.statusText}`;
-					console.log('Error: ', error);
-					return { error, status };
-				}
-
-				const result = (await resp.json()) as K;
-				return { ...result, status };
-			} catch (e: any) {
-				const error = e.toString();
-				console.log('Fetch error: ', error);
-				return { error: 'Fetch error', status: 500 };
-			} finally {
-				inFlight -= 1;
-				if (inFlight === 0) {
-					transport.loading.value = false;
-				}
+			const result = (await resp.json()) as K;
+			return { ...result, status };
+		} catch (e: any) {
+			const error = e.toString();
+			console.log('Fetch error: ', error);
+			return { error: 'Fetch error', status: 500 };
+		} finally {
+			inFlight -= 1;
+			if (inFlight === 0) {
+				transport.loading.value = false;
 			}
-		};
+		}
+	};
 
 /** The HTTP verbs, written once on top of `fetch`. */
 abstract class HttpMethods {
-	abstract fetch<K>(url: string, method: HTTPMethod, params?: Params): Promise<TransportResponse<K>>;
+	abstract fetch<K>(
+		url: string,
+		method: HTTPMethod,
+		params?: Params
+	): Promise<TransportResponse<K>>;
 
 	async upload(url: string, body: Params) {
 		return await this.fetch(url, 'upload', body);
@@ -172,7 +174,7 @@ class TransportImpl extends HttpMethods implements InternalTransportType {
 				'content-type': 'application/json'
 			}
 		},
-		beforeSend: () => { }
+		beforeSend: () => {}
 	};
 
 	socket: any = null;
@@ -325,7 +327,11 @@ const Transport: TransportFactory = {
 			}
 			return transport;
 		} else {
-			const { fetch, context: innerContext = 'default', beforeSend } = context as TransportInstanceProps;
+			const {
+				fetch,
+				context: innerContext = 'default',
+				beforeSend
+			} = context as TransportInstanceProps;
 			const transport = transportsMap[innerContext];
 			if (!transport) {
 				throw Error('Invalid transport context: ' + innerContext);
@@ -337,7 +343,6 @@ const Transport: TransportFactory = {
 			return new ScopedTransport(transport, overrides);
 		}
 	}
-
 };
 
 export { Transport };

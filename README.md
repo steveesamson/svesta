@@ -54,7 +54,7 @@ const configOptions: TransportConfig = {
 	fetch: window.fetch,
 	// Allow or disallow migration to web socket.
 	// Default is undefined.
-	realTime: { 
+	realTime: {
 		// Optional URL specifically for realTime
 		// especially if it defers from the BASE_URL
 		// Defaults to the BASE_URL's origin
@@ -63,8 +63,8 @@ const configOptions: TransportConfig = {
 		// Set data to be shared with the backend/server
 		// Defaults is undefined
 		auth: (cb: (tok: any) => void) => {
-                cb({ token:'some-token' });
-        }
+			cb({ token: 'some-token' });
+		}
 	},
 	// Allows the override of the base fetch RequestInit.
 	// Default is undefined.
@@ -74,7 +74,7 @@ const configOptions: TransportConfig = {
 	// This allows you have multiple transport instances.
 	context: 'news', // This is used in accessing the instance later
 	// A function that allows user set headers before sending requests
-	beforeSend(headers:Params){
+	beforeSend(headers: Params) {
 		headers['some-header'] = 'some-header-value';
 	}
 };

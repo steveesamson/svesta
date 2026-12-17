@@ -19,7 +19,7 @@ export type HTTPMethod =
 	| 'patch'
 	| 'upload';
 
-export type WithID = { id?: any; } & Params;
+export type WithID = { id?: any } & Params;
 export type Order = 'asc' | 'desc' | string;
 
 export type Params<T = any> = {
@@ -29,7 +29,7 @@ export type Params<T = any> = {
 type ContentType = 'ApplicationJson' | 'FormURLEncoded';
 export type ContentTypes = {
 	[key in ContentType]: string;
-}
+};
 export type UseEvent<T> = {
 	is: (value: T) => boolean;
 	get value(): T;

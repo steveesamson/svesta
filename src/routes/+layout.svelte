@@ -16,7 +16,8 @@
 			<em>Svelte state library: v{data.version}</em>
 		</div>
 		<a href={resolve('/')} title="Svesta Docs" class={{ active: path === '/' }}>Svesta Docs</a>
-		<a href={resolve('/demo')} title="Svesta Demo" class={{ active: path === '/demo' }}>Svesta Demo</a
+		<a href={resolve('/demo')} title="Svesta Demo" class={{ active: path === '/demo' }}
+			>Svesta Demo</a
 		>
 	</nav>
 </header>

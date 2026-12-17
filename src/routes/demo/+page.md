@@ -16,14 +16,14 @@
 ## Source code for svesta demo
 
 ### beforeSend
+
 Set API key before requesting resource.
 
 ```ts
 // $lib/utils.ts
-export const beforeSend = (headers:Params) => {
-		headers['api-key'] = 'some-api-key';
-}
-
+export const beforeSend = (headers: Params) => {
+	headers['api-key'] = 'some-api-key';
+};
 ```
 
 ### +layout.ts

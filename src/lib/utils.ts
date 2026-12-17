@@ -49,4 +49,3 @@ export const debounce = <T extends unknown[]>(callback: (...args: T) => void, de
 		}, delay);
 	};
 };
-
