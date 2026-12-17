@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { network } from './network.svelte.js';
 import type { Params, HTTPMethod, TransportResponse } from './types/index.js';
-import type { InternalTransportType } from './types/internal.js';
+import type { Comet, InternalTransportType } from './types/internal.js';
 
 export const useRealtime = async (transport: InternalTransportType) => {
 	try {
@@ -39,7 +39,7 @@ export const useRealtime = async (transport: InternalTransportType) => {
 				});
 			};
 		});
-		socket.on('comets', transport.onComets);
+		socket.on('comets', (comets: Comet) => transport.onComets(comets));
 		return socket;
 	} catch (err) {
 		console.log('RealTime initialization error: ', err);

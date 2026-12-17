@@ -61,7 +61,11 @@ const getStore = <T extends WithID>({
 	const { data: initData = [] } = store;
 
 	let offset = 0,
-		query = {},
+		// Filters stay until the next filter() call; page is sent once.
+		filters: Params = {},
+		pageParam: number | undefined = undefined,
+		// Only the latest sync may write its response to the store.
+		syncSeq = 0,
 		searchTerm = '',
 		insync = initData.length > 0,
 		infinite = false,
@@ -79,23 +83,21 @@ const getStore = <T extends WithID>({
 	const isLoading = (loading: boolean) => {
 		store.loading = loading;
 	};
-	const search = (s: string) =>
-		debounce(() => {
-			if (!network.status.online) return;
-			insync = false;
-			offset = 0;
-			page = 1;
-			///Watch the above in case of endless ...
-			searchTerm = s;
-			sync();
-		}, 500)();
+	const search = debounce((s: string) => {
+		if (!network.status.online) return;
+		insync = false;
+		offset = 0;
+		page = 1;
+		searchTerm = s;
+		sync();
+	}, 500);
 
 	const filter = (q: Partial<T>) => {
 		if (!network.status.online) return;
 		insync = false;
 		offset = 0;
 		page = 1;
-		query = q;
+		filters = q;
 		sync();
 	};
 
@@ -111,7 +113,7 @@ const getStore = <T extends WithID>({
 		offset = _offset;
 		insync = false;
 		infinite = false;
-		query = { ...query, page: nextPage };
+		pageParam = nextPage;
 		await sync();
 		const { error } = store;
 		if (!error) {
@@ -123,14 +125,14 @@ const getStore = <T extends WithID>({
 		const { recordCount, page: curPage = page } = store;
 		const nextPage = curPage - 1;
 		const _offset = (nextPage - 1) * LIMIT;
-		if (_offset >= recordCount) {
+		if (nextPage < 1 || _offset >= recordCount) {
 			return;
 		}
 
 		offset = _offset;
 		insync = false;
 		infinite = false;
-		query = { ...query, page: nextPage };
+		pageParam = nextPage;
 		await sync();
 		const { error } = store;
 		if (!error) {
@@ -141,14 +143,14 @@ const getStore = <T extends WithID>({
 		if (!network.status.online) return;
 		const _offset = (nextPage - 1) * LIMIT;
 		const { recordCount } = store;
-		if (_offset >= recordCount) {
+		if (nextPage < 1 || _offset >= recordCount) {
 			return;
 		}
 
 		offset = _offset;
 		insync = false;
 		infinite = false;
-		query = { ...query, page: nextPage };
+		pageParam = nextPage;
 		await sync();
 		const { error } = store;
 		if (!error) {
@@ -171,7 +173,7 @@ const getStore = <T extends WithID>({
 		offset = _offset;
 		insync = false;
 		infinite = true;
-		query = { ...query, page: nextPage };
+		pageParam = nextPage;
 		await sync();
 		const { error } = store;
 		if (!error) {
@@ -180,7 +182,10 @@ const getStore = <T extends WithID>({
 	};
 
 	const prepQuery = (): Params => {
-		let newQuery: Params = { ...params, limit: LIMIT, offset, ...query, orderDirection: order };
+		let newQuery: Params = { ...params, limit: LIMIT, offset, ...filters, orderDirection: order };
+		if (pageParam !== undefined) {
+			newQuery.page = pageParam;
+		}
 		if (orderBy) {
 			newQuery.orderBy = orderBy;
 		}
@@ -194,7 +199,7 @@ const getStore = <T extends WithID>({
 		if (searchTerm) {
 			newQuery = { ...newQuery, search: searchTerm };
 		}
-		query = {};
+		pageParam = undefined;
 		return queryTransformer(newQuery);
 	};
 
@@ -283,8 +288,13 @@ const getStore = <T extends WithID>({
 		if (!network.status.online) return;
 		if (insync) return;
 		const qry = prepQuery();
+		const seq = ++syncSeq;
 		isLoading(true);
 		const { error, ...others } = await transport.sync(url, 'get', { ...qry });
+		if (seq !== syncSeq) {
+			// A newer sync started while this one was in flight.
+			return;
+		}
 
 		if (error) {
 			store.error = error;
@@ -348,10 +358,12 @@ const getStore = <T extends WithID>({
 	const upload = (file: Params) => transport.upload(`${url}/upload`, file);
 	const on = (event: StoreEvent, handler: (data: T) => void) => {
 		const events = listeners[event] || [];
-		const index = events.length;
-		events[index] = handler;
+		events.push(handler);
 		listeners[event] = events;
-		return () => listeners[event].splice(index, 1);
+		return () => {
+			const index = listeners[event].indexOf(handler);
+			if (index >= 0) listeners[event].splice(index, 1);
+		};
 	};
 
 	const notify = (event: StoreEvent, data: T) => {

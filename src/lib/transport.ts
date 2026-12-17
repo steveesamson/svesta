@@ -21,6 +21,8 @@ export const contentType: ContentTypes = {
 }
 const transportsMap: Params<InternalTransportType> = {};
 export const NETWORK_LOADING = 'loading';
+// Requests in flight across all transports; they share one loading flag.
+let inFlight = 0;
 const withFetch =
 	(transport: InternalTransportType) =>
 		async <K = Params>(
@@ -55,7 +57,10 @@ const withFetch =
 				});
 			}
 			const hasBody = ['post', 'put', 'upload'].includes(method.toLowerCase());
-			beforeSend!(init.headers as Params);
+			// Copy the headers so beforeSend cannot change the shared config.
+			const headers: Params = { ...((base.headers as Params) || {}) };
+			beforeSend?.(headers);
+			init.headers = headers;
 
 			if (!hasBody) {
 				url = params ? [url, new URLSearchParams(params).toString()].join('?') : url;
@@ -79,6 +84,7 @@ const withFetch =
 			}
 
 			const remote = `${BASE_URL}${url}`;
+			inFlight += 1;
 			transport.loading.value = true;
 
 			try {
@@ -97,6 +103,11 @@ const withFetch =
 				const error = e.toString();
 				console.log('Fetch error: ', error);
 				return { error: 'Fetch error', status: 500 };
+			} finally {
+				inFlight -= 1;
+				if (inFlight === 0) {
+					transport.loading.value = false;
+				}
 			}
 		};
 

@@ -82,7 +82,7 @@ export interface Store<T extends WithID> {
 	pageTo: (page: number) => Promise<void>;
 	next: () => Promise<void>;
 	prev: () => Promise<void>;
-	on: (event: StoreEvent, handler: EventHandler) => void;
+	on: (event: StoreEvent, handler: EventHandler) => () => void;
 	search: (searchTerm: string) => void;
 	destroy: (where: T) => Promise<TransportResponse<T>>;
 	save: (delta: T) => Promise<TransportResponse<T>>;
