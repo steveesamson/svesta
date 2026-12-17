@@ -4,7 +4,7 @@
 	"scripts": {
 		"dev": "vite dev",
 		"postbuild": "touch ./docs/.nojekyll",
-		"prebuild": "rm -fr ./docs ./dist",
+		"prebuild": "rm -fr ./docs ./dist && npm run docs:sync",
 		"build": "vite build && npm run prepack",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
@@ -12,7 +12,9 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"format": "prettier --write .",
-		"lint": "prettier --check . && eslint .",
+		"lint": "prettier --check . && eslint . && npm run docs:check",
+		"docs:sync": "node scripts/docs-sync.mjs",
+		"docs:check": "node scripts/docs-sync.mjs --check",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run"
 	},
@@ -25,11 +27,12 @@
 	"files": [
 		"dist",
 		"!dist/**/*.test.*",
-		"!dist/**/*.spec.*"
+		"!dist/**/*.spec.*",
+		"!dist/__tests__"
 	],
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/steveesamson/svesta.git"
+		"url": "git+https://github.com/steveesamson/svesta.git"
 	},
 	"author": "Steve S. Samson <stevee.samson@gmail.com> (http://github.com/steveesamson)",
 	"homepage": "https://steveesamson.github.io/svesta",

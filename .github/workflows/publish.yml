@@ -1,0 +1,112 @@
+name: Publish to npm
+
+# Step 2 of a release. Runs when a version change lands on main, normally by
+# merging the "Release vX.Y.Z" pull request that prepare-release.yml opens.
+# Can also be started by hand from the Actions tab, e.g. to retry.
+#
+# If package.json has a version npm does not have yet, it checks the bump is
+# allowed (the same check as prepare-release.yml, so a version bumped by hand
+# is held to the same rule), runs the checks, publishes, then tags vX.Y.Z and
+# creates the GitHub Release. Re-running after a partial failure skips the
+# steps that already happened.
+#
+# Publishes with npm trusted publishing (OIDC), set up on npmjs.com under the
+# package's Settings → Trusted publishing (repo steveesamson/svesta, workflow
+# publish.yml). No NPM_TOKEN secret is used.
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write # tag and GitHub Release
+  id-token: write # npm trusted publishing (OIDC) + provenance
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history and tags, to compare against the last release.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm >= 11.5.1
+      - run: npm install -g npm@latest
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Decide what to do
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          PUBLISHED="$(npm view svesta version)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "published=$PUBLISHED" >> "$GITHUB_OUTPUT"
+
+          if [ "$(npm view "svesta@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::svesta@$VERSION is already on npm; not publishing."
+          else
+            BUMP="$(node --input-type=module -e "
+              const { bumpBetween } = await import('./scripts/lib/semver.mjs');
+              console.log(bumpBetween(process.argv[1], process.argv[2]) ?? '');
+            " "$PUBLISHED" "$VERSION")"
+            if [ -z "$BUMP" ]; then
+              echo "::error::package.json version $VERSION is not one patch, minor or major bump after $PUBLISHED."
+              exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "bump=$BUMP" >> "$GITHUB_OUTPUT"
+          fi
+
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the bump is allowed
+        if: steps.plan.outputs.publish == 'true'
+        run: >
+          node scripts/release-check.mjs
+          --bump "${{ steps.plan.outputs.bump }}"
+          --base-version "${{ steps.plan.outputs.published }}"
+          --summary "$GITHUB_STEP_SUMMARY"
+
+      - if: steps.plan.outputs.publish == 'true'
+        run: pnpm run check
+      - if: steps.plan.outputs.publish == 'true'
+        run: pnpm run lint
+      - if: steps.plan.outputs.publish == 'true'
+        run: pnpm test
+
+      # npm publish runs prepack: svelte-package builds dist/, then publint checks it.
+      - name: Publish
+        if: steps.plan.outputs.publish == 'true'
+        run: npm publish --access public --provenance --tag latest
+
+      - name: Tag and create the GitHub Release
+        if: steps.plan.outputs.release == 'true' && (steps.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes

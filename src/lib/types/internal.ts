@@ -9,8 +9,7 @@ import type {
 	UseEvent
 } from './index.js';
 
-
-export type WithID = { id?: any; } & Params;
+export type WithID = { id?: any } & Params;
 
 type Data<T = any> = {
 	[key: string]: T | T[];
@@ -38,7 +37,11 @@ export interface InternalTransportType {
 	loading: UseEvent<boolean>;
 	cometListeners: StoreListenerList;
 	config: TransportConfig;
-	syncer: <K = Params>(url: string, method: HTTPMethod,params?: Params) => Promise<TransportResponse<K>>;
+	syncer: <K = Params>(
+		url: string,
+		method: HTTPMethod,
+		params?: Params
+	) => Promise<TransportResponse<K>>;
 	// instance:(ctx:string) => InternalTransportType | undefined;
 	destroy: () => void;
 	switchToRealTime: () => Promise<void>;

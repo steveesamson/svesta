@@ -1,0 +1,21 @@
+{
+	"1.0.4": {
+		"api": [
+			{
+				"export": "Store",
+				"check": "input",
+				"reason": "Store.on now returns an unsubscribe function instead of void. Code that calls on() is unaffected; only hand-written Store implementations (e.g. test mocks) must now return a function. Accepted for 1.1.0."
+			},
+			{
+				"export": "Resource",
+				"check": "value",
+				"reason": "Follows from the Store.on change: Resource's store prop is a Store. Stores from useStore are accepted as before."
+			},
+			{
+				"export": "Resource",
+				"check": "input",
+				"reason": "Follows from the Store.on change: Resource's store prop is a Store. Stores from useStore are accepted as before."
+			}
+		]
+	}
+}

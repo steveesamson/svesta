@@ -19,7 +19,7 @@ export type HTTPMethod =
 	| 'patch'
 	| 'upload';
 
-export type WithID = { id?: any; } & Params;
+export type WithID = { id?: any } & Params;
 export type Order = 'asc' | 'desc' | string;
 
 export type Params<T = any> = {
@@ -29,7 +29,7 @@ export type Params<T = any> = {
 type ContentType = 'ApplicationJson' | 'FormURLEncoded';
 export type ContentTypes = {
 	[key in ContentType]: string;
-}
+};
 export type UseEvent<T> = {
 	is: (value: T) => boolean;
 	get value(): T;
@@ -82,7 +82,7 @@ export interface Store<T extends WithID> {
 	pageTo: (page: number) => Promise<void>;
 	next: () => Promise<void>;
 	prev: () => Promise<void>;
-	on: (event: StoreEvent, handler: EventHandler) => void;
+	on: (event: StoreEvent, handler: EventHandler) => () => void;
 	search: (searchTerm: string) => void;
 	destroy: (where: T) => Promise<TransportResponse<T>>;
 	save: (delta: T) => Promise<TransportResponse<T>>;

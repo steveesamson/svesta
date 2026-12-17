@@ -31,17 +31,19 @@ type GetStore<T extends WithID> = {
 	queryTransformer: StoreQueryTransformer;
 };
 
-const transformers = {
-	resultTransformer: <P extends WithID>(raw: Params) => {
-		return raw as StoreResult<P>;
-	},
-	queryTransformer: <T>(raw: Params) => {
-		return raw as T;
-	}
+const transformers: {
+	resultTransformer: StoreResultTransformer<WithID>;
+	queryTransformer: StoreQueryTransformer;
+} = {
+	resultTransformer: (raw: Params) => raw as StoreResult<WithID>,
+	queryTransformer: (raw: Params) => raw
 };
 
-
+// Store state by resultKey, so components asking for the same list share it.
+// Browser only: on the server this module outlives a request, and a cached
+// store would hand one user's data to the next request.
 const stores: Params = {};
+const isServer = () => typeof window === 'undefined';
 
 const getStore = <T extends WithID>({
 	name,
@@ -61,7 +63,11 @@ const getStore = <T extends WithID>({
 	const { data: initData = [] } = store;
 
 	let offset = 0,
-		query = {},
+		// Filters stay until the next filter() call; page is sent once.
+		filters: Params = {},
+		pageParam: number | undefined = undefined,
+		// Only the latest sync may write its response to the store.
+		syncSeq = 0,
 		searchTerm = '',
 		insync = initData.length > 0,
 		infinite = false,
@@ -79,23 +85,21 @@ const getStore = <T extends WithID>({
 	const isLoading = (loading: boolean) => {
 		store.loading = loading;
 	};
-	const search = (s: string) =>
-		debounce(() => {
-			if (!network.status.online) return;
-			insync = false;
-			offset = 0;
-			page = 1;
-			///Watch the above in case of endless ...
-			searchTerm = s;
-			sync();
-		}, 500)();
+	const search = debounce((s: string) => {
+		if (!network.status.online) return;
+		insync = false;
+		offset = 0;
+		page = 1;
+		searchTerm = s;
+		sync();
+	}, 500);
 
 	const filter = (q: Partial<T>) => {
 		if (!network.status.online) return;
 		insync = false;
 		offset = 0;
 		page = 1;
-		query = q;
+		filters = q;
 		sync();
 	};
 
@@ -111,7 +115,7 @@ const getStore = <T extends WithID>({
 		offset = _offset;
 		insync = false;
 		infinite = false;
-		query = { ...query, page: nextPage };
+		pageParam = nextPage;
 		await sync();
 		const { error } = store;
 		if (!error) {
@@ -123,14 +127,14 @@ const getStore = <T extends WithID>({
 		const { recordCount, page: curPage = page } = store;
 		const nextPage = curPage - 1;
 		const _offset = (nextPage - 1) * LIMIT;
-		if (_offset >= recordCount) {
+		if (nextPage < 1 || _offset >= recordCount) {
 			return;
 		}
 
 		offset = _offset;
 		insync = false;
 		infinite = false;
-		query = { ...query, page: nextPage };
+		pageParam = nextPage;
 		await sync();
 		const { error } = store;
 		if (!error) {
@@ -141,14 +145,14 @@ const getStore = <T extends WithID>({
 		if (!network.status.online) return;
 		const _offset = (nextPage - 1) * LIMIT;
 		const { recordCount } = store;
-		if (_offset >= recordCount) {
+		if (nextPage < 1 || _offset >= recordCount) {
 			return;
 		}
 
 		offset = _offset;
 		insync = false;
 		infinite = false;
-		query = { ...query, page: nextPage };
+		pageParam = nextPage;
 		await sync();
 		const { error } = store;
 		if (!error) {
@@ -171,7 +175,7 @@ const getStore = <T extends WithID>({
 		offset = _offset;
 		insync = false;
 		infinite = true;
-		query = { ...query, page: nextPage };
+		pageParam = nextPage;
 		await sync();
 		const { error } = store;
 		if (!error) {
@@ -180,7 +184,10 @@ const getStore = <T extends WithID>({
 	};
 
 	const prepQuery = (): Params => {
-		let newQuery: Params = { ...params, limit: LIMIT, offset, ...query, orderDirection: order };
+		let newQuery: Params = { ...params, limit: LIMIT, offset, ...filters, orderDirection: order };
+		if (pageParam !== undefined) {
+			newQuery.page = pageParam;
+		}
 		if (orderBy) {
 			newQuery.orderBy = orderBy;
 		}
@@ -194,7 +201,7 @@ const getStore = <T extends WithID>({
 		if (searchTerm) {
 			newQuery = { ...newQuery, search: searchTerm };
 		}
-		query = {};
+		pageParam = undefined;
 		return queryTransformer(newQuery);
 	};
 
@@ -283,8 +290,13 @@ const getStore = <T extends WithID>({
 		if (!network.status.online) return;
 		if (insync) return;
 		const qry = prepQuery();
+		const seq = ++syncSeq;
 		isLoading(true);
 		const { error, ...others } = await transport.sync(url, 'get', { ...qry });
+		if (seq !== syncSeq) {
+			// A newer sync started while this one was in flight.
+			return;
+		}
 
 		if (error) {
 			store.error = error;
@@ -299,7 +311,7 @@ const getStore = <T extends WithID>({
 
 	const post = async <K>(postUrl: string, changes: Params): Promise<TransportResponse<K>> => {
 		const hasData = 'data' in changes;
-		const payload = hasData? changes : { data: changes} 
+		const payload = hasData ? changes : { data: changes };
 		return await transport.post<K>(`${url}${postUrl}`, payload);
 	};
 	const get = async <K>(getUrl: string, param: Params): Promise<TransportResponse<K>> => {
@@ -316,12 +328,12 @@ const getStore = <T extends WithID>({
 		return { error, status };
 	};
 	const save = async (changes: T): Promise<TransportResponse<T>> => {
-
 		const hasData = 'data' in changes;
-		const delta = hasData? changes.data : changes; 
-        const payload = hasData? changes : { data: changes };
-        const mtd = delta.id ? 'put' : 'post', _url = delta.id ? `${url}/${delta.id}` : url;
-        const { error, status, data } = await transport.sync(_url, mtd, payload);
+		const delta = hasData ? changes.data : changes;
+		const payload = hasData ? changes : { data: changes };
+		const mtd = delta.id ? 'put' : 'post',
+			_url = delta.id ? `${url}/${delta.id}` : url;
+		const { error, status, data } = await transport.sync(_url, mtd, payload);
 
 		let message;
 
@@ -348,21 +360,24 @@ const getStore = <T extends WithID>({
 	const upload = (file: Params) => transport.upload(`${url}/upload`, file);
 	const on = (event: StoreEvent, handler: (data: T) => void) => {
 		const events = listeners[event] || [];
-		const index = events.length;
-		events[index] = handler;
+		events.push(handler);
 		listeners[event] = events;
-		return () => listeners[event].splice(index, 1);
+		return () => {
+			const index = listeners[event].indexOf(handler);
+			if (index >= 0) listeners[event].splice(index, 1);
+		};
 	};
 
 	const notify = (event: StoreEvent, data: T) => {
 		(listeners[event] || []).forEach((f: (data: T) => void) => f(data));
 	};
 	const startListening = () => {
-		const canAdd = (_data: Params) => {
-			const reducer = (accum: boolean, next: string) => accum && params[next] == _data[next];
-
-			return Object.entries(params).length > 0 ? Object.keys(params).reduce(reducer, true) : true;
-		};
+		// Query keys that shape the list rather than describe a record.
+		const listKeys = ['limit', 'offset', 'page', 'orderBy', 'orderDirection', 'search', 'includes'];
+		const canAdd = (_data: Params) =>
+			Object.keys(params)
+				.filter((key) => !listKeys.includes(key))
+				.every((key) => params[key] == _data[key]);
 		const storeTracker = {
 			store: namespace,
 			listenerID: resultKey,
@@ -461,12 +476,11 @@ export const useStore = <T extends WithID>(
 			transportContext: 'default',
 			includes: '',
 			initData: {} as StoreResult<T>,
-			resultTransformer: transformers.resultTransformer,
+			resultTransformer: transformers.resultTransformer as StoreResultTransformer<T>,
 			queryTransformer: transformers.queryTransformer
 		},
 		...(props ?? {})
 	};
-
 
 	let orderBy = '',
 		order;
@@ -486,7 +500,7 @@ export const useStore = <T extends WithID>(
 	}
 
 	const resultKey = `/${resourceName}/${JSON.stringify(keyMap)}/${includes}`;
-	const store = stores[resultKey];
+	const store = isServer() ? undefined : stores[resultKey];
 
 	resourceName = resourceName.replace('~', '');
 	const nsp = namespace.indexOf('/') === 0 ? namespace.substring(1) : namespace;
@@ -524,7 +538,9 @@ export const useStore = <T extends WithID>(
 
 	const fusedState = { ...defaultStoreData, ...initData };
 	const newStore: StoreState<T> = $state<StoreState<T>>(fusedState);
-	stores[resultKey] = newStore;
+	if (!isServer()) {
+		stores[resultKey] = newStore;
+	}
 	const { limit = 25 } = fusedState;
 
 	return getStore<T>({
@@ -542,11 +558,13 @@ export const useStore = <T extends WithID>(
 		resultTransformer,
 		queryTransformer
 	});
-}
+};
 
-export const useGlobalResultTransformer = <T extends WithID>(transformer: StoreResultTransformer<T>) => {
+export const useGlobalResultTransformer = <T extends WithID>(
+	transformer: StoreResultTransformer<T>
+) => {
 	transformers.resultTransformer = transformer;
-}
+};
 export const useGlobalQueryTransformer = (transformer: StoreQueryTransformer) => {
 	transformers.queryTransformer = transformer;
-}
+};

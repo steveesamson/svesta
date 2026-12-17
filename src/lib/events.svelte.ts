@@ -1,10 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { UseEvent, UseEventProps } from './types/index.js';
 
+// A plain registry of event objects (each holds its own $state), shared by
+// every component in the browser. On the server this module lives across
+// requests, so nothing is cached there: each call gets its own event.
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
 const eventMap = new Map();
+const isServer = () => typeof window === 'undefined';
 
 export const useEvents = <T = any>(type: string, defaultValue?: T): UseEvent<T> => {
-	if (eventMap.has(type)) {
+	if (!isServer() && eventMap.has(type)) {
 		return eventMap.get(type);
 	}
 
@@ -31,6 +36,8 @@ export const useEvents = <T = any>(type: string, defaultValue?: T): UseEvent<T> 
 		}
 	};
 
-	eventMap.set(type, exported);
+	if (!isServer()) {
+		eventMap.set(type, exported);
+	}
 	return exported;
 };

@@ -1,6 +1,5 @@
-import type { Params } from "./types/index.js";
+import type { Params } from './types/index.js';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 export const makeName = function (str: string) {
 	str = str + '';
 	const index = str.indexOf('_');
@@ -50,8 +49,3 @@ export const debounce = <T extends unknown[]>(callback: (...args: T) => void, de
 		}, delay);
 	};
 };
-
-
-export const beforeSend = (header: Params) => {
-	header['x-api-key'] = 'reqres_0a1deafe155b4aafb7a103de519f33d1';
-}
