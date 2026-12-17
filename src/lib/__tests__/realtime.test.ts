@@ -66,6 +66,25 @@ describe('realtime connection', () => {
 		expect(socket.emit).not.toHaveBeenCalled();
 	});
 
+	it('lets a per-request instance use its own fetch after a disconnect', async () => {
+		const shared = fakeFetch(() => ({ data: [] }));
+		const own = fakeFetch(() => ({ data: [] }));
+		const t = Transport.configure({
+			BASE_URL: 'http://api.test',
+			context: 'rt-scoped',
+			fetch: shared,
+			realTime
+		});
+		await t.switchToRealTime();
+		socket.handlers['connect'].call(socket);
+		socket.handlers['disconnect'].call(socket, 'transport close');
+
+		await Transport.instance({ context: 'rt-scoped', fetch: own }).sync('/users', 'get');
+
+		expect(own).toHaveBeenCalledTimes(1);
+		expect(shared).not.toHaveBeenCalled();
+	});
+
 	it('disconnects the socket on destroy', async () => {
 		const t = Transport.configure({
 			BASE_URL: 'http://api.test',

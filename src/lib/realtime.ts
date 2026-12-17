@@ -17,6 +17,8 @@ export const useRealtime = async (
 		// A relative BASE_URL resolves against the page's address.
 		const socketUrl = REALTIME_BASE_URL ?? new URL(BASE_URL, globalThis.location?.href).origin;
 		const socket = io(socketUrl, rt);
+		// The HTTP syncer in place before the socket took over.
+		const httpSyncer = transport.syncer;
 
 		socket.on('connect', function () {
 			transport.syncer = function <K = Params>(url: string, method: HTTPMethod, params?: Params) {
@@ -42,9 +44,9 @@ export const useRealtime = async (
 				});
 			};
 		});
-		// Without a connection, emits would wait for a reconnect; use fetch meanwhile.
+		// Without a connection, emits would wait for a reconnect; use HTTP meanwhile.
 		socket.on('disconnect', () => {
-			transport.syncer = (url, method, params) => transport.fetch(url, method, params);
+			transport.syncer = httpSyncer;
 		});
 		socket.on('comets', (comets: Comet) => transport.onComets(comets));
 		return socket;

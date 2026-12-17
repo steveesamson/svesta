@@ -53,8 +53,8 @@ const configOptions: TransportConfig = {
 	BASE_URL: 'https://some-base-url',
 	// External fetch implementation could be passed.
 	// Default is undefined.
-	// Either window.fetch or fetch from
-	// +page.[t|j]s' onload as shown in our example.
+	// For a load function's fetch, use Transport.instance({ fetch })
+	// instead: configure is shared by every request on the server.
 	fetch: window.fetch,
 	// Allow or disallow migration to web socket.
 	// Default is undefined.
@@ -121,9 +121,8 @@ import type { PageLoad } from './$types.js';
 import { resultTransformer } from '..';
 
 export const load: PageLoad = async ({ fetch }) => {
-	// This is happening on the server and we have a ref to a fetch
-	// implementation, let's use it by passing it to the configure
-	// method of Transport
+	// This runs on the server and in the browser. Pass this request's
+	// fetch to instance(); it is used only by the returned transport.
 
 	//Default transport
 	const transport = Transport.instance({ fetch });
@@ -163,6 +162,12 @@ export const load: PageLoad = async ({ fetch }) => {
 };
 ```
 
+#### Per-request `instance({ fetch, beforeSend })`
+
+`Transport.instance({ fetch, beforeSend })` returns a transport that uses the `fetch` and `beforeSend` you pass **for that object only**. It does not change the transport you set up with `Transport.configure`, so the next `Transport.instance()` or `useStore` call gets the configured `fetch` and `beforeSend` again. The returned object shares everything else with the configured transport: `BASE_URL`, `init`, `loading`, and the realtime socket.
+
+> Behavior change: versions up to 1.0.4 wrote the passed `fetch` and `beforeSend` onto the shared transport, so they stuck for every later request. If you relied on that to add headers (an auth token, say) to all requests, including those made by `useStore`, set `beforeSend` in `Transport.configure` instead. `beforeSend` runs before each request, so it can read the current token each time.
+
 `Transport` competently handles `GET`, `POST`, `PUT`, `PATCH`, `OPTIONS` and `DELETE` HTTP methods via the exposed methods: `.get`, `.post`, `.put`, `.patch`, `.delete`, `.options` and `.upload`. An example could look like the following:
 
 ```ts
@@ -189,6 +194,15 @@ Transport.configure({context:'news',....});
 ```
 
 `Transport` also exposes a `loading`, which actually, is a field indicative of whether an active request is happening.
+
+### 2. Server-side rendering (SSR)
+
+On the server, one copy of `svesta` serves every user's request, so anything kept at module level is shared between users. To keep one user's data and credentials out of another user's page:
+
+- **Pass request-specific settings to `instance`, not `configure`.** In a `load` function, use `Transport.instance({ fetch, beforeSend })` and make your requests with the object it returns. Keep `Transport.configure` for settings that are the same for everyone (`BASE_URL`, `init`, `realTime`, a `beforeSend` that reads a browser-only token). Calling `Transport.configure({ fetch })` with a request's `fetch` on the server replaces the shared transport for all requests.
+- **`useStore` does not cache on the server.** In the browser, components that call `useStore` with the same resource and options share one store. On the server, each call gets a new store, so data loaded for one request is never served to another. Load server data in `load` and pass it to `useStore` as `initData`.
+- **`useEvents` does not cache on the server.** In the browser, `useEvents('x')` returns the same event everywhere. On the server, each call returns a new event with the default value, so one component cannot pass a value to another during server rendering. The `loading` flag that `Transport` sets is one of these events, so server-rendered HTML always shows `loading` as `false`.
+- **Realtime starts only in the browser.** `realTime` is ignored on the server; the socket connects once the page runs in the browser.
 
 ### 3. useStore
 

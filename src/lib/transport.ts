@@ -19,7 +19,7 @@ export const contentType: ContentTypes = {
 	ApplicationJson: 'application/json',
 	FormURLEncoded: 'application/x-www-form-urlencoded',
 }
-const transportsMap: Params<InternalTransportType> = {};
+const transportsMap: Params<TransportImpl> = {};
 export const NETWORK_LOADING = 'loading';
 // Requests in flight across all transports; they share one loading flag.
 let inFlight = 0;
@@ -34,8 +34,10 @@ const errorMessage = async (resp: Response): Promise<string | undefined> => {
 	}
 };
 
+// What withFetch needs from a transport: its settings and its loading flag.
+type FetchTarget = Pick<InternalTransportType, 'config' | 'loading'>;
 const withFetch =
-	(transport: InternalTransportType) =>
+	(transport: FetchTarget) =>
 		async <K = Params>(
 			url: string,
 			method: HTTPMethod,
@@ -124,10 +126,39 @@ const withFetch =
 			}
 		};
 
-class TransportImpl implements InternalTransportType {
+/** The HTTP verbs, written once on top of `fetch`. */
+abstract class HttpMethods {
+	abstract fetch<K>(url: string, method: HTTPMethod, params?: Params): Promise<TransportResponse<K>>;
+
+	async upload(url: string, body: Params) {
+		return await this.fetch(url, 'upload', body);
+	}
+	async post<K>(postUrl: string, param: Params): Promise<TransportResponse<K>> {
+		return await this.fetch<K>(postUrl, 'post', param);
+	}
+	async get<K>(getUrl: string, param?: Params): Promise<TransportResponse<K>> {
+		return await this.fetch<K>(getUrl, 'get', param);
+	}
+	async patch<K>(patchUrl: string, param?: Params): Promise<TransportResponse<K>> {
+		return await this.fetch<K>(patchUrl, 'patch', param);
+	}
+	async put<K>(patchUrl: string, param?: Params): Promise<TransportResponse<K>> {
+		return await this.fetch<K>(patchUrl, 'put', param);
+	}
+	async options(optionsUrl: string, param?: Params) {
+		return await this.fetch(optionsUrl, 'options', param);
+	}
+	async delete<K>(deleteUrl: string, param?: Params): Promise<TransportResponse<K>> {
+		return await this.fetch<K>(deleteUrl, 'delete', param);
+	}
+}
+
+class TransportImpl extends HttpMethods implements InternalTransportType {
 	loading: UseEvent<boolean> = useEvents<boolean>(NETWORK_LOADING, false);
 	cometListeners: Params = {};
-	syncer: <K = Params>(url: string, method: HTTPMethod,params?: Params) => Promise<TransportResponse<K>>;
+	// The HTTP syncer; realtime swaps `syncer` for a socket one once connected.
+	readonly httpSyncer: InternalTransportType['syncer'];
+	syncer: InternalTransportType['syncer'];
 
 	config: TransportConfig = {
 		BASE_URL: '',
@@ -147,8 +178,14 @@ class TransportImpl implements InternalTransportType {
 	socket: any = null;
 
 	constructor(config: TransportConfig) {
+		super();
 		this.config = { ...this.config, ...config };
-		this.syncer = withFetch(this);
+		this.httpSyncer = withFetch(this);
+		this.syncer = this.httpSyncer;
+	}
+
+	get realtimeConnected() {
+		return this.syncer !== this.httpSyncer;
 	}
 
 	async fetch<K>(
@@ -168,7 +205,7 @@ class TransportImpl implements InternalTransportType {
 	}
 
 	destroy() {
-		this.syncer = withFetch(this);
+		this.syncer = this.httpSyncer;
 		this.socket?.disconnect();
 		this.socket = null;
 		this.connecting = null;
@@ -178,6 +215,8 @@ class TransportImpl implements InternalTransportType {
 	private connecting: Promise<void> | null = null;
 
 	switchToRealTime(): Promise<void> {
+		// A socket on the server would be shared by every request; realtime is browser-only.
+		if (typeof window === 'undefined') return Promise.resolve();
 		const { realTime } = this.config;
 		if (!realTime || this.socket) return Promise.resolve();
 		this.connecting ??= useRealtime(this).then((socket) => {
@@ -212,27 +251,56 @@ class TransportImpl implements InternalTransportType {
 		if (!listeners.length) return;
 		listeners.forEach((listener: StoreListener) => listener.onComets(comets));
 	}
+}
 
-	async upload(url: string, body: Params) {
-		return await this.fetch(url, 'upload', body);
+/**
+ * What `Transport.instance({ fetch, beforeSend })` returns: the shared transport
+ * seen through one caller's fetch and beforeSend. It never writes to the shared
+ * config, so concurrent server requests cannot pick up each other's fetch or
+ * headers. Everything else (loading, realtime, comet listeners) is the shared one.
+ */
+class ScopedTransport extends HttpMethods implements InternalTransportType {
+	readonly config: TransportConfig;
+
+	constructor(
+		private readonly base: TransportImpl,
+		overrides: Pick<TransportConfig, 'fetch' | 'beforeSend'>
+	) {
+		super();
+		this.config = { ...base.config, ...overrides };
 	}
-	async post<K>(postUrl: string, param: Params): Promise<TransportResponse<K>> {
-		return await this.fetch<K>(postUrl, 'post', param);
+
+	get loading() {
+		return this.base.loading;
 	}
-	async get<K>(getUrl: string, param?: Params): Promise<TransportResponse<K>> {
-		return await this.fetch<K>(getUrl, 'get', param);
+	get cometListeners() {
+		return this.base.cometListeners;
 	}
-	async patch<K>(patchUrl: string, param?: Params): Promise<TransportResponse<K>> {
-		return await this.fetch<K>(patchUrl, 'patch', param);
+	get syncer(): InternalTransportType['syncer'] {
+		// Once the shared socket is up, sync goes over it; until then, over this fetch.
+		return this.base.realtimeConnected ? this.base.syncer : withFetch(this);
 	}
-	async put<K>(patchUrl: string, param?: Params): Promise<TransportResponse<K>> {
-		return await this.fetch<K>(patchUrl, 'put', param);
+
+	async fetch<K>(url: string, method: HTTPMethod, params?: Params): Promise<TransportResponse<K>> {
+		return withFetch(this)<K>(url, method, params);
 	}
-	async options(optionsUrl: string, param?: Params) {
-		return await this.fetch(optionsUrl, 'options', param);
+	async sync<K>(url: string, method: HTTPMethod, params?: Params): Promise<TransportResponse<K>> {
+		return this.syncer<K>(url, method, params);
 	}
-	async delete<K>(deleteUrl: string, param?: Params): Promise<TransportResponse<K>> {
-		return await this.fetch<K>(deleteUrl, 'delete', param);
+	destroy() {
+		this.base.destroy();
+	}
+	switchToRealTime() {
+		return this.base.switchToRealTime();
+	}
+	onCometsNotify(listener: StoreListener) {
+		this.base.onCometsNotify(listener);
+	}
+	stopCometsOn(listener: StoreListener) {
+		this.base.stopCometsOn(listener);
+	}
+	onComets(comets: Comet) {
+		this.base.onComets(comets);
 	}
 }
 
@@ -262,13 +330,11 @@ const Transport: TransportFactory = {
 			if (!transport) {
 				throw Error('Invalid transport context: ' + innerContext);
 			}
-			if (fetch) {
-				transport.config.fetch = fetch;
-			}
-			if (beforeSend) {
-				transport.config.beforeSend = beforeSend;
-			}
-			return transport;
+			// Per-call view: never write fetch/beforeSend onto the shared transport.
+			const overrides: Pick<TransportConfig, 'fetch' | 'beforeSend'> = {};
+			if (fetch) overrides.fetch = fetch;
+			if (beforeSend) overrides.beforeSend = beforeSend;
+			return new ScopedTransport(transport, overrides);
 		}
 	}
 

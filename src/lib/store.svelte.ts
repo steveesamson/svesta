@@ -40,7 +40,11 @@ const transformers: {
 };
 
 
+// Store state by resultKey, so components asking for the same list share it.
+// Browser only: on the server this module outlives a request, and a cached
+// store would hand one user's data to the next request.
 const stores: Params = {};
+const isServer = () => typeof window === 'undefined';
 
 const getStore = <T extends WithID>({
 	name,
@@ -498,7 +502,7 @@ export const useStore = <T extends WithID>(
 	}
 
 	const resultKey = `/${resourceName}/${JSON.stringify(keyMap)}/${includes}`;
-	const store = stores[resultKey];
+	const store = isServer() ? undefined : stores[resultKey];
 
 	resourceName = resourceName.replace('~', '');
 	const nsp = namespace.indexOf('/') === 0 ? namespace.substring(1) : namespace;
@@ -536,7 +540,9 @@ export const useStore = <T extends WithID>(
 
 	const fusedState = { ...defaultStoreData, ...initData };
 	const newStore: StoreState<T> = $state<StoreState<T>>(fusedState);
-	stores[resultKey] = newStore;
+	if (!isServer()) {
+		stores[resultKey] = newStore;
+	}
 	const { limit = 25 } = fusedState;
 
 	return getStore<T>({
