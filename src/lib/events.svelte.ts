@@ -1,10 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { UseEvent, UseEventProps } from './types/index.js';
 
+// Shared by every component in the browser. On the server this module lives
+// across requests, so nothing is cached there: each call gets its own event.
 const eventMap = new Map();
+const isServer = () => typeof window === 'undefined';
 
 export const useEvents = <T = any>(type: string, defaultValue?: T): UseEvent<T> => {
-	if (eventMap.has(type)) {
+	if (!isServer() && eventMap.has(type)) {
 		return eventMap.get(type);
 	}
 
@@ -31,6 +34,8 @@ export const useEvents = <T = any>(type: string, defaultValue?: T): UseEvent<T> 
 		}
 	};
 
-	eventMap.set(type, exported);
+	if (!isServer()) {
+		eventMap.set(type, exported);
+	}
 	return exported;
 };

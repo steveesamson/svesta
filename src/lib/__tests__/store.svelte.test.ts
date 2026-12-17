@@ -123,3 +123,13 @@ describe('useStore events', () => {
 		expect(b).not.toHaveBeenCalled();
 	});
 });
+
+describe('useStore cache in the browser', () => {
+	it('still shares one store between components asking for the same key', () => {
+		const a = useStore<Item>('browser-shared', {
+			initData: { data: [{ id: 1 }], recordCount: 1, page: 1, pages: 1 }
+		});
+		const b = useStore<Item>('browser-shared');
+		expect(b.result).toBe(a.result);
+	});
+});
