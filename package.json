@@ -30,7 +30,7 @@
 	],
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/steveesamson/svesta.git"
+		"url": "git+https://github.com/steveesamson/svesta.git"
 	},
 	"author": "Steve S. Samson <stevee.samson@gmail.com> (http://github.com/steveesamson)",
 	"homepage": "https://steveesamson.github.io/svesta",
