@@ -21,6 +21,17 @@ or
 yarn add svesta
 ```
 
+## Upgrading from 1.0.4
+
+Code written for 1.0.4 keeps working without changes. A few behaviors changed, mostly bug fixes:
+
+- **`Transport.instance({ fetch, beforeSend })` no longer changes the shared transport.** In 1.0.4, those values stuck for every later request. If you used it to add headers (an auth token, say) to all requests, including `useStore` ones, set `beforeSend` in `Transport.configure` instead. See "Per-request `instance({ fetch, beforeSend })`" under Transport below.
+- **On the server, `useStore` and `useEvents` no longer share instances between calls, and realtime does not start.** The browser is unchanged. See "2. Server-side rendering (SSR)" below.
+- **`.on` returns a function that removes the listener.** Code that only calls `.on` is unaffected. Only code that implements `.on` itself (a mock `Store`, say) needs to return a function.
+- **Error responses:** `error` is the server's `error` or `message` from the response body when there is one, otherwise `"<path> - <status text>"` as before.
+- **`.filter` stays in place while paging, and `.search` waits 500ms after the last call before it requests.** A response that arrives after a newer one is ignored.
+- **Fixes:** realtime `create`/`update`/`destroy` events reach stores again, `loading` goes back to `false`, `.prev` and `.pageTo` stop at page 1, uploads use `PUT` when the form has an `id`, and nested `GET` params are sent as JSON.
+
 There are 6 major exported components in `svesta`, they are:
 
 - `Transport`: This allows the creation of requests, which starts as `fetch` but could migrate to `WebSocket`, especially, when `Transport` is `configure`d with a realTime as in `{ realTime: { transport:['websocket','polling'],... } }`. `realTime` accepts valid valid `socket.io-client` props.
@@ -61,9 +72,10 @@ const configOptions: TransportConfig = {
 	realTime: {
 		// Optional URL specifically for realTime
 		// especially if it defers from the BASE_URL
-		// Defaults to the BASE_URL's origin
+		// Defaults to the BASE_URL's origin; a relative BASE_URL
+		// resolves against the page's address
 		REALTIME_BASE_URL: 'https://some-socket-base-url',
-		transport: ['websocket'],
+		transports: ['websocket'],
 		// Set data to be shared with the backend/server
 		// Defaults is undefined
 		auth: (cb: (tok: any) => void) => {
@@ -72,12 +84,15 @@ const configOptions: TransportConfig = {
 	},
 	// Allows the override of the base fetch RequestInit.
 	// Default is undefined.
+	// headers may be a plain object, a Headers instance
+	// or [name, value] pairs.
 	init: RequestInit,
 	// If you do not want the transport to be a top-level(default)
 	// one, tag it with a context
 	// This allows you have multiple transport instances.
 	context: 'news', // This is used in accessing the instance later
-	// A function that allows user set headers before sending requests
+	// A function that allows user set headers before sending requests.
+	// It gets a fresh copy of the headers for each request.
 	beforeSend(headers: Params) {
 		headers['some-header'] = 'some-header-value';
 	}
@@ -172,7 +187,7 @@ export const load: PageLoad = async ({ fetch }) => {
 
 ```ts
 // Using the default instance
-const { error, data } = await Trasport.instance().post('/users', {
+const { error, data } = await Transport.instance().post('/users', {
 	name: 'Name',
 	address: 'Some address'
 });
@@ -193,7 +208,15 @@ const { error, data } = await newsTransport.post('/users', {
 Transport.configure({context:'news',....});
 ```
 
-`Transport` also exposes a `loading`, which actually, is a field indicative of whether an active request is happening.
+Requests and responses:
+
+- `GET` and `DELETE` params go in the query string. Nested values (objects and arrays) are sent as JSON, e.g. `?where=%7B%22age%22%3A3%7D` for `{ where: { age: 3 } }`.
+- `.upload` takes a `FormData`. It sends a `PUT` when the form has an `id` field and a `POST` otherwise.
+- Every response includes `status`. When the server answers with an error status, `error` is the `error` or `message` from its JSON body if there is one, otherwise `"<path> - <status text>"`.
+
+`Transport` also exposes a `loading` flag. It is `true` while any request is in flight and goes back to `false` when the last one finishes, whether it succeeded or failed.
+
+With `realTime` set, requests go over the socket once it connects. If the socket disconnects, requests go over HTTP until it reconnects.
 
 ### 2. Server-side rendering (SSR)
 
@@ -382,7 +405,7 @@ accounts.sync(initData)
 
   > This is asynchronous, therefore, if you need the population before something else, you must `await` its call. Important to note also is that previous store data are replaced by the new result.
 
-- `.prev`: This synchronizes the store by fetching the `previous` page from the resource depending. This is typically a `GET` scoped to the resource only. When this executes, it populates the store and notifies all views depending on the store for appropriate view updates.
+- `.prev`: This synchronizes the store by fetching the `previous` page from the resource depending. On page 1 it does nothing. This is typically a `GET` scoped to the resource only. When this executes, it populates the store and notifies all views depending on the store for appropriate view updates.
 
   > This is asynchronous, therefore, if you need the population before something else, you must `await` its call. Important to note also is that previous store data are replaced by the new result.
 
@@ -427,7 +450,7 @@ Using `Resource`(we'll explain next), we can have the following:
 <Resource store="{accounts}" {resolve} />
 ```
 
-- `.pageTo`: This synchronizes the store by fetching the `next/previous` page from the resource depending on `offset` passed. This work with offsets. This is typically a `GET` scoped to the resource only. When this executes, it populates the store and notifies all views depending on the store for appropriate view updates.
+- `.pageTo`: This synchronizes the store by fetching the page number passed. Pages below 1, or past the last page, are ignored. This is typically a `GET` scoped to the resource only. When this executes, it populates the store and notifies all views depending on the store for appropriate view updates.
 
   > This is asynchronous, therefore, if you need the population before something else, you must `await` its call. Important to note also is that previous store data are replaced by the new result.
 
@@ -470,7 +493,7 @@ const {
 
 ```
 
-- `.search`: This does a scoped `GET` based on resource but appends a `&search=<searchTerm>` to the endpoint. It expects a `searchTerm`, a string. When this executes, it updates the store and notifies all views depending on the store for appropriate view updates. It returns a `Promise<void>`.
+- `.search`: This does a scoped `GET` based on resource but appends a `&search=<searchTerm>` to the endpoint. It expects a `searchTerm`, a string. It waits 500ms after the last call before requesting, so calling it on every keystroke sends one request with the latest term. If an older request finishes after a newer one, its result is ignored. When this executes, it updates the store and notifies all views depending on the store for appropriate view updates. It returns `void`.
 
 ```ts
 import { useStore } from 'svesta';
@@ -524,7 +547,7 @@ const targetAccount = await accounts.find(key:'accountId', value:12345);
 // Check and use targetAccount
 ```
 
-- `.filter`: This does filtering based on passed `query` param of type `Partial<T>`. `HTTP` request is involved. It returns a `void`. When this executes, it updates the store and notifies all views depending on the store for appropriate view updates.
+- `.filter`: This does filtering based on passed `query` param of type `Partial<T>`. `HTTP` request is involved. It returns a `void`. When this executes, it updates the store and notifies all views depending on the store for appropriate view updates. The filter stays in place for `.next`, `.prev`, `.more` and `.pageTo` until you call `.filter` again; call `.filter({})` to clear it.
 
 ```ts
 import { useStore } from 'svesta';
@@ -535,7 +558,7 @@ const accounts = useStore<Account>('accounts',...);
  accounts.filter({accountName:'Steve Samson'});
 ```
 
-- `.on`: This does allows the registering of event listeners on stores so we can react to those events should they fire. Possible events are `refresh`, `create`, `destroy`, `update`.
+- `.on`: This does allows the registering of event listeners on stores so we can react to those events should they fire. Possible events are `refresh`, `create`, `destroy`, `update`. It returns a function that removes the listener. With `realTime`, a `create` from the server is added to the store only when the record matches the store's `params`; paging and ordering keys (`limit`, `offset`, `page`, `orderBy`, `orderDirection`, `search`, `includes`) are not compared.
 
 ```ts
 import { type EventHandler, useStore } from 'svesta';
@@ -548,7 +571,10 @@ const onAccountUpdate:EventHandler = (account:Account) =>{
 
 // onAccountUpdate will be called when update
 // happens on any account in the store
-accounts.on('update',onAccountUpdate);
+const stop = accounts.on('update',onAccountUpdate);
+
+// Later, e.g. when the component is destroyed
+stop();
 ```
 
 The following methods of store do not make network requests when used but they propagate changes to the view. They are added for the purpose of prototyping without persistence. These methods are:
@@ -572,7 +598,7 @@ accounts.remove(account);
 
 ```
 
-### 3. Resource
+### 4. Resource
 
 As mentioned earlier, `Resource`, is a `svelte` component, which helps manage the network requests while using `store` to manage REST resources. `Resource` also handles resolution of promises and notify of `result` during an on-going network request, `errors` on events of HTTP `errors` or `data` availability on success.
 
@@ -624,7 +650,7 @@ const accounts = useStore<Account>('some');
 <Resource store="{accounts}" resolve="{resolve}" />
 ```
 
-### 4. useEvents
+### 5. useEvents
 
 `useEvents`: This allows components exchange informations in a reliable manner, using events rather than passing props. For instance, see the following:
 
@@ -659,11 +685,11 @@ In another component, we can track and use the created `loadEvent` like so:
 {/if}
 ```
 
-### 5. network
+### 6. network
 
 `network` allows the determination of network states. It exposed a `status` attribute that helps you do that. For instance, when `network.status.online` is `true => online` and `false => offline`. This can be used both in view and non-view components. For instance, the `Offline` component was build by using `network`.
 
-### 6. Offline
+### 7. Offline
 
 This is a `svelte` component, which displays its `children` when `network.status.online` is `false`. It helps in monitoring network activities in view components. The usage as as shown below:
 
