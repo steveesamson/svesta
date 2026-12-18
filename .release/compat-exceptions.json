@@ -17,5 +17,24 @@
 				"reason": "Follows from the Store.on change: Resource's store prop is a Store. Stores from useStore are accepted as before."
 			}
 		]
+	},
+	"1.1.1": {
+		"api": [
+			{
+				"export": "Store",
+				"check": "input",
+				"reason": "Store gains s3() for S3 uploads. Code that calls useStore is unaffected; only hand-written Store implementations (e.g. test mocks) must add s3. Accepted for 1.2.0."
+			},
+			{
+				"export": "Resource",
+				"check": "value",
+				"reason": "Follows from the Store.s3 addition: Resource's store prop is a Store. Stores from useStore are accepted as before."
+			},
+			{
+				"export": "Resource",
+				"check": "input",
+				"reason": "Follows from the Store.s3 addition: Resource's store prop is a Store. Stores from useStore are accepted as before."
+			}
+		]
 	}
 }

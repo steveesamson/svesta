@@ -27,7 +27,8 @@ let inFlight = 0;
 const errorMessage = async (resp: Response): Promise<string | undefined> => {
 	try {
 		const body = await resp.json();
-		const message = body?.error ?? body?.message;
+		// `{ error: 'text' }`, `{ message: 'text' }` or `{ error: { message: 'text' } }`.
+		const message = body?.error?.message ?? body?.error ?? body?.message;
 		return typeof message === 'string' && message ? message : undefined;
 	} catch {
 		return undefined;
@@ -110,6 +111,9 @@ const withFetch =
 				return { error, status };
 			}
 
+			// No Content: nothing to parse, and no `data`, so a store's save or destroy leaves the
+			// store as it is (they change it only for a reply with `data`).
+			if (status === 204) return { status };
 			const result = (await resp.json()) as K;
 			return { ...result, status };
 		} catch (e: any) {

@@ -14,3 +14,5 @@ import type { TransportFactory } from './types/index.js';
 const Transport = BulkTransport as unknown as TransportFactory;
 
 export { Resource, Offline, BlockLoader, Loader, Transport, contentType };
+export { UploadError, UploadBatchError } from './s3/errors.js';
+export { swapBlobUrls, isBlobUrl } from './s3/swap.js';

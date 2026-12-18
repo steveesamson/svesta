@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Transport } from '../transport.js';
 import type { Params } from '../types/index.js';
-import { fakeFetch } from './helpers.js';
+import { fakeFetch, okResponse } from './helpers.js';
 
 describe('Transport loading flag', () => {
 	it('goes back to false after a request succeeds', async () => {
@@ -164,5 +164,31 @@ describe('Transport requests', () => {
 
 		const headers = fetch.mock.calls[0][1]?.headers as Params;
 		expect(headers['x-app']).toBe('svesta');
+	});
+});
+
+describe('Transport responses', () => {
+	it('answers No Content with just its status', async () => {
+		const fetch = vi.fn(
+			async () =>
+				({
+					ok: true,
+					status: 204,
+					statusText: 'No Content',
+					json: async () => {
+						throw new SyntaxError('no body');
+					}
+				}) as unknown as Response
+		);
+		const t = Transport.configure({ BASE_URL: 'http://api.test', context: 'no-content', fetch });
+		expect(await t.post('/x', {})).toEqual({ status: 204 });
+	});
+
+	it('reads the message of a JSON error object, as in { error: { message } }', async () => {
+		const fetch = vi.fn(async () =>
+			okResponse({ error: { code: 'DENIED', message: 'Nope' } }, 403)
+		);
+		const t = Transport.configure({ BASE_URL: 'http://api.test', context: 'error-object', fetch });
+		expect(await t.post('/x', {})).toEqual({ error: 'Nope', status: 403 });
 	});
 });
