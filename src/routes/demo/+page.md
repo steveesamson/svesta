@@ -47,7 +47,10 @@ import type { PageLoad } from './$types.js';
 import { Transport } from 'svesta';
 import { resultTransformer } from './demo-assets/transformer.js';
 
-export const load: PageLoad = async ({ fetch }) => {
+export const load: PageLoad = async ({ fetch, parent }) => {
+	// Wait for +layout.ts so Transport.configure has run in the browser too
+	await parent();
+
 	// This is happening on the server and we have a ref to a fetch
 	// implementation, let's use it by passing it to the configure
 	// method of Transport

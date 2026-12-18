@@ -110,6 +110,8 @@ Transport.configure({ BASE_URL: 'https://reqres.in/api' });
 export const prerender = true;
 ```
 
+> In the browser, SvelteKit can run a page's `load` before the layout's `+layout.[t|j]s` has been imported, so the `Transport.configure` call there may not have run yet. A `load` that uses `Transport` should first `await parent()`, as in the examples below.
+
 - `instance`: By default, `Transport` creates a `default` instance, which gets returned when no argument is passed to `instance`. If you do not want the transport to be a top-level(default) one, tag it with a context. This allows you have multiple transport instances. The field is also used in accessing the instance later. `instance` accepts either a `TransportInstanceProps` type.
 
 ```ts
@@ -130,7 +132,11 @@ import { Transport } from 'svesta';
 import type { PageLoad } from './$types.js';
 import { resultTransformer } from '..';
 
-export const load: PageLoad = async ({ fetch }) => {
+export const load: PageLoad = async ({ fetch, parent }) => {
+	// In the browser, SvelteKit may run this load before +layout.ts is
+	// imported. Wait for the layout so Transport.configure has run.
+	await parent();
+
 	// This runs on the server and in the browser. Pass this request's
 	// fetch to instance(); it is used only by the returned transport.
 
@@ -151,7 +157,10 @@ import { Transport } from 'svesta';
 import type { PageLoad } from './$types.js';
 import { resultTransformer } from '..';
 
-export const load: PageLoad = async ({ fetch }) => {
+export const load: PageLoad = async ({ fetch, parent }) => {
+	// Wait for +layout.ts so the 'news' context is configured in the browser too
+	await parent();
+
 	// This is happening on the server/client and we have a ref to a fetch
 	// implementation, let's use it by passing it to the configure
 	// method of Transport
