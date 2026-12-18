@@ -20,7 +20,7 @@ npm install svesta
 or
 
 # In your project directory
-yarn add svesta
+pnpm add svesta
 ```
 
 ## Upgrading from 1.0.4
