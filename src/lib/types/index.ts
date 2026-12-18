@@ -91,6 +91,13 @@ export interface Store<T extends WithID> {
 	get: <K = Params>(path: string, params: Params) => Promise<TransportResponse<K>>;
 	despace: (data: Params) => Promise<TransportResponse>;
 	upload: (file: Params) => Promise<TransportResponse>;
+	/**
+	 * Uploads a form's files to S3 (or any S3-compatible store) through the store's `s3` endpoint,
+	 * and resolves with `data`, each `blob:` URL replaced by its uploaded URL. Chain `.save(…)` to
+	 * save the result through the store, and `.cleanup()` to then delete `files.removed` and free
+	 * the previews. Nothing runs until the chain is awaited.
+	 */
+	s3: <D>(files: S3Files | undefined, data: D, run?: S3RunOptions) => S3Upload<T, D>;
 	// paginate: (offset: number) => Promise<void>;
 	filter: (query: Partial<T>) => void;
 	remove: (inData: T) => void;
@@ -112,6 +119,8 @@ export type TransportConfig = {
 	realTime?: SocketIOConfig;
 	init?: RequestInit;
 	beforeSend?: (headers: Params) => void;
+	/** S3 uploads for every store on this transport: the route path, or the options. */
+	s3?: string | S3Options;
 };
 
 export type TransportType = {
@@ -143,6 +152,8 @@ export type StoreProps<T extends WithID> = {
 	includes?: string;
 	resultTransformer?: StoreResultTransformer<T>;
 	queryTransformer?: StoreQueryTransformer;
+	/** S3 uploads for this store: the route path, or the options. Overrides the transport's. */
+	s3?: string | S3Options;
 };
 
 export type NetworkStatus = {
@@ -153,3 +164,97 @@ export type Network = {
 	status: NetworkStatus;
 	qeueuRefresh: () => void;
 };
+
+/* ── S3 uploads ── */
+
+/** Where and how a store uploads to S3. Your server provides the routes (see the docs). */
+export type S3Options = {
+	/** Where the upload routes are mounted, under the transport's `BASE_URL`, e.g. `/uploads`. */
+	endpoint: string;
+	/** Files uploaded at once. Default 3. */
+	fileConcurrency?: number;
+	/** Parts of one large file uploaded at once. Default 4. */
+	partConcurrency?: number;
+	/** Retries per request or part, for network errors, 5xx, 408 and 429. Default 3. */
+	maxRetries?: number;
+	/** The first retry waits about this long, in ms; each next one twice as long. Default 500. */
+	retryBaseDelayMs?: number;
+	/** Rejects a file before anything is sent: return the reason. Your server still decides. */
+	validate?: (file: Blob, meta: { fileName: string; contentType: string }) => string | null | void;
+	/** The URL to put in place of a file's `blob:` URL. Default: the server's `publicUrl`, else the key. */
+	resolveUrl?: (key: string, publicUrl: string | undefined) => string;
+};
+
+/** A file waiting to upload: microform's media item (a value of `files.pendings`) fits. */
+export type S3PendingFile = {
+	file?: Blob;
+	fileName?: string;
+};
+
+/** A form's files: microform's `files` (from the submit handler's `{ data, files }`) fits. */
+export type S3Files = {
+	/** Files to upload, by their `blob:` URL. */
+	readonly pendings: Readonly<Record<string, S3PendingFile>>;
+	/** Uploaded URLs taken out of the form, deleted by `cleanup()`. */
+	readonly removed?: Iterable<string>;
+	/** Frees the `blob:` previews and forgets the files; called by `cleanup()`. */
+	clear?: () => void;
+};
+
+export type S3RunOptions = {
+	signal?: AbortSignal;
+	onProgress?: (progress: UploadProgress) => void;
+};
+
+export type UploadProgress = {
+	loadedBytes: number;
+	totalBytes: number;
+	/** 0 to 100. */
+	percent: number;
+	completedFiles: number;
+	totalFiles: number;
+};
+
+export type UploadedMedia = {
+	key: string;
+	/** What replaces the `blob:` URL. */
+	url: string;
+	size: number;
+	contentType: string;
+};
+
+export type UploadErrorCode =
+	| 'ABORTED'
+	| 'NETWORK'
+	| 'HTTP'
+	| 'SERVER'
+	| 'VALIDATION'
+	| 'MISSING_ETAG'
+	| 'INVALID_RESPONSE'
+	| 'UNKNOWN';
+
+export type UploadFailure = {
+	/** The file's `blob:` URL. */
+	blobUrl: string;
+	fileName: string;
+	error: Error & { code: UploadErrorCode; status?: number };
+};
+
+/** What an S3 chain resolves with: a TransportResponse, with the failed files, if any. */
+export type S3Response<R> = TransportResponse<R> & {
+	/** The files that failed to upload. The rest are kept: running the chain again skips them. */
+	failures?: UploadFailure[];
+	/** Set when the save went through but deleting `files.removed` did not. */
+	cleanupError?: string;
+};
+
+/** `store.s3(files, data)`: awaited, uploads and resolves with the swapped data. */
+export interface S3Upload<T extends WithID, D> extends PromiseLike<S3Response<D>> {
+	/** Then saves through the store: the swapped data as is, or what `map` makes of it. */
+	save: (map?: (data: D) => T) => S3Save<T>;
+}
+/** `.save(…)`: awaited, uploads, then saves, and resolves with the save's response. */
+export interface S3Save<T extends WithID> extends PromiseLike<S3Response<T>> {
+	/** Once saved: deletes `files.removed` and calls `files.clear()`. */
+	cleanup: () => PromiseLike<S3Response<T>>;
+}

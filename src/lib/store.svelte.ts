@@ -10,10 +10,18 @@ import type {
 	Store,
 	StoreEvent,
 	StoreResult,
-	TransportResponse
+	TransportResponse,
+	S3Files,
+	S3Options,
+	S3RunOptions
 } from './types/index.js';
 import type { Comet, InternalTransportType, WithID } from './types/internal.js';
 import { network } from './network.svelte.js';
+import { S3Uploader } from './s3/uploader.js';
+import { s3Chain } from './s3/chain.js';
+
+const s3Options = (option: string | S3Options | undefined): Partial<S3Options> =>
+	typeof option === 'string' ? { endpoint: option } : (option ?? {});
 
 type GetStore<T extends WithID> = {
 	name: string;
@@ -29,6 +37,7 @@ type GetStore<T extends WithID> = {
 	includes: string;
 	resultTransformer: StoreResultTransformer<T>;
 	queryTransformer: StoreQueryTransformer;
+	s3?: string | S3Options;
 };
 
 const transformers: {
@@ -58,7 +67,8 @@ const getStore = <T extends WithID>({
 	transportContext = 'default',
 	includes = '',
 	resultTransformer,
-	queryTransformer
+	queryTransformer,
+	s3: s3Option
 }: GetStore<T>): Store<T> => {
 	const { data: initData = [] } = store;
 
@@ -320,6 +330,8 @@ const getStore = <T extends WithID>({
 	const destroy = async (where: T) => {
 		const _url = `${url}/${where.id}`;
 		const { error, status, data } = await transport.sync(_url, 'delete', where);
+		// Only a record the server sent back leaves the store: an error, or a reply without
+		// `data` (such as 204 No Content), changes nothing.
 		if (!error && data) {
 			mutateRemove(data as T);
 			const message = `${makeName(storeName)} was successfully destroyed.`;
@@ -337,6 +349,9 @@ const getStore = <T extends WithID>({
 
 		let message;
 
+		// Only a record the server sent back goes into the store: an error, or a reply without
+		// `data` (such as 204 No Content, which the transport answers as `{ status }`), changes
+		// nothing. This is the one way an s3 chain reaches the store too: its `.save` is this save.
 		if (!error && data) {
 			if (mtd === 'put') {
 				mutatePatch(data as T);
@@ -358,6 +373,23 @@ const getStore = <T extends WithID>({
 	};
 	const despace = (_data: Params) => transport.post(`${url}/despace`, _data);
 	const upload = (file: Params) => transport.upload(`${url}/upload`, file);
+
+	// One uploader per store, made on first use: it keeps the files that went up, so running a
+	// failed chain again sends only the rest. The store's s3 options override the transport's.
+	// The uploader talks to the upload routes through `transport.post` and to the bucket through
+	// XMLHttpRequest; neither writes to the store. Only `save`, below in the chain, does.
+	let uploader: S3Uploader | undefined;
+	const getUploader = (): S3Uploader | string => {
+		if (uploader) return uploader;
+		const options = { ...s3Options(transport.config.s3), ...s3Options(s3Option) };
+		if (!options.endpoint) {
+			return `No s3 endpoint for ${storeName}: set s3 on Transport.configure or useStore`;
+		}
+		uploader = new S3Uploader((path, body) => transport.post(path, body), options as S3Options);
+		return uploader;
+	};
+	const s3 = <D>(files: S3Files | undefined, data: D, run?: S3RunOptions) =>
+		s3Chain<T, D>({ uploader: getUploader, save }, files, data, run);
 	const on = (event: StoreEvent, handler: (data: T) => void) => {
 		const events = listeners[event] || [];
 		events.push(handler);
@@ -451,6 +483,7 @@ const getStore = <T extends WithID>({
 		filter,
 		despace,
 		upload,
+		s3,
 		debug: () => console.log(params, order)
 	};
 };
@@ -467,7 +500,8 @@ export const useStore = <T extends WithID>(
 		resultTransformer,
 		queryTransformer,
 		transportContext,
-		includes
+		includes,
+		s3
 	}: StoreProps<T> = {
 		...{
 			params: {},
@@ -523,7 +557,8 @@ export const useStore = <T extends WithID>(
 			transportContext,
 			includes,
 			resultTransformer,
-			queryTransformer
+			queryTransformer,
+			s3
 		});
 	}
 	const defaultStoreData = {
@@ -556,7 +591,8 @@ export const useStore = <T extends WithID>(
 		includes,
 		transportContext,
 		resultTransformer,
-		queryTransformer
+		queryTransformer,
+		s3
 	});
 };
 

@@ -157,3 +157,54 @@ describe('useStore cache in the browser', () => {
 		expect(b.result).toBe(a.result);
 	});
 });
+
+describe('useStore save and destroy replies', () => {
+	/** A synced store whose writes the server answers with `reply`. */
+	const syncedStore = async (name: string, reply: () => Response) => {
+		const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
+			init?.method === 'get' || !init?.method
+				? okResponse({ data: [{ id: 1, name: 'one' }], recordCount: 1, page: 1 })
+				: reply()
+		);
+		Transport.configure({ BASE_URL: 'http://api.test', context: name, fetch });
+		const s = useStore<Item>(name, { transportContext: name });
+		await s.sync();
+		return s;
+	};
+	const noContent = () =>
+		({
+			ok: true,
+			status: 204,
+			statusText: 'No Content',
+			json: async () => {
+				throw new SyntaxError('no body');
+			}
+		}) as unknown as Response;
+
+	it('adds or patches the record a reply carries under data', async () => {
+		const s = await syncedStore('replies-data', () => okResponse({ data: { id: 2, name: 'two' } }));
+		const res = await s.save({ name: 'two' });
+		expect(res.message).toMatch(/created/);
+		expect(s.result.data).toEqual([
+			{ id: 1, name: 'one' },
+			{ id: 2, name: 'two', isNew: true }
+		]);
+	});
+
+	it('leaves the store as it is for a 204 No Content, with no message', async () => {
+		const s = await syncedStore('replies-204', noContent);
+		expect(await s.save({ name: 'two' })).toEqual({ status: 204 });
+		expect(await s.save({ id: 1, name: 'renamed' })).toEqual({ status: 204 });
+		expect(await s.destroy({ id: 1 })).toEqual({ status: 204 });
+		expect(s.result.data).toEqual([{ id: 1, name: 'one' }]);
+	});
+
+	it('leaves the store as it is for an error reply', async () => {
+		const s = await syncedStore('replies-error', () =>
+			okResponse({ error: { code: 'DENIED', message: 'Nope' } }, 403)
+		);
+		expect(await s.save({ id: 1, name: 'renamed' })).toMatchObject({ error: 'Nope', status: 403 });
+		expect(await s.destroy({ id: 1 })).toMatchObject({ error: 'Nope', status: 403 });
+		expect(s.result.data).toEqual([{ id: 1, name: 'one' }]);
+	});
+});

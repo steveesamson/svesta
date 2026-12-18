@@ -91,7 +91,11 @@ const configOptions: TransportConfig = {
 	// It gets a fresh copy of the headers for each request.
 	beforeSend(headers: Params) {
 		headers['some-header'] = 'some-header-value';
-	}
+	},
+	// S3 uploads for every store on this transport: where your
+	// upload routes are, under BASE_URL, or the full S3Options.
+	// See "S3 uploads" under useStore. Default is undefined.
+	s3: '/uploads'
 };
 
 Transport.configure(configOptions);
@@ -216,7 +220,9 @@ Requests and responses:
 
 - `GET` and `DELETE` params go in the query string. Nested values (objects and arrays) are sent as JSON, e.g. `?where=%7B%22age%22%3A3%7D` for `{ where: { age: 3 } }`.
 - `.upload` takes a `FormData`. It sends a `PUT` when the form has an `id` field and a `POST` otherwise.
-- Every response includes `status`. When the server answers with an error status, `error` is the `error` or `message` from its JSON body if there is one, otherwise `"<path> - <status text>"`.
+- Every response includes `status`. When the server answers with an error status, `error` is the message from its JSON body if there is one, otherwise `"<path> - <status text>"`. The message is read from `{ "error": "…" }`, `{ "message": "…" }` or `{ "error": { "message": "…" } }`.
+- A successful response's JSON body is spread into the result, next to `status`: `{ data, …, status }`.
+- A `204 No Content` response has no body to read: the result is just `{ status: 204 }`, with no `data` and no `error`.
 
 `Transport` also exposes a `loading` flag. It is `true` while any request is in flight and goes back to `false` when the last one finishes, whether it succeeded or failed.
 
@@ -286,7 +292,10 @@ const usersProps: StoreProps<User> = {
 	// It defaults to undefined
 	queryTransformer: undefined,
 	//Specifies transport context
-	transportContext: undefined
+	transportContext: undefined,
+	// S3 uploads for this store, overriding the transport's s3:
+	// the route path or the S3Options. See "S3 uploads" below.
+	s3: undefined
 };
 
 // Let's create a users store
@@ -453,7 +462,18 @@ Using `Resource`(we'll explain next), we can have the following:
 
   > This is asynchronous, therefore, if you need the population before something else, you must `await` its call. Important to note also is that previous store data are replaced by the new result.
 
-- `.save`: This does a scoped `POST` or `PUT` based on resource. For new data, i.e, data without `id`, it does `POST` otherwise, it does a `PUT`. When this executes, it updates the store and notifies all views depending on the store for appropriate view updates. It returns a `Promise<TransportResponse<T>>`.
+- `.save`: This does a scoped `POST` or `PUT` based on resource. For new data, i.e, data without `id`, it does `POST` otherwise, it does a `PUT`. It returns a `Promise<TransportResponse<T>>`.
+
+  The store changes only when the response has no `error` and has `data`. That `data` is the saved record: after a `POST` it is added to the store, marked `isNew: true` (unless a record with its `id` is already there); after a `PUT` its fields are merged into the record with its `id`. Views depending on the store then update. `message` (`"… was successfully created."` or `"… was successfully updated."`) is set for such a response. Any other response leaves the store as it was and is returned as it came:
+
+  | Response                                   | Store     | Returned                              |
+  | ------------------------------------------ | --------- | ------------------------------------- |
+  | 2xx with `{ "data": record }`              | updated   | `{ data: record, status, message }`   |
+  | 2xx without `data`, e.g. `204 No Content`  | unchanged | `{ status }`: no `data`, no `message` |
+  | error status, offline, or the fetch failed | unchanged | `{ error, status }`                   |
+
+  So reply to a save with the saved record under `data` for the store to show it. The store must also hold a list already, from `.sync()` or `initData`: a store that has never synced is not changed by a save, though the save still goes to the server and its response comes back as above.
+
   > This is asynchronous, therefore, if you need the saving before something else, you must `await` its call.
 
 ```ts
@@ -470,7 +490,7 @@ const { error, message, data, status } = await accounts.save({accountName:'Accou
 
 ```
 
-- `.destroy`: This does a scoped `DELETE` based on resource. It expects a `WithID` type that must contain the `id`. When this executes, it updates the store and notifies all views depending on the store for appropriate view updates. It returns a `Promise<TransportResponse<T>>`.
+- `.destroy`: This does a scoped `DELETE` based on resource. It expects a `WithID` type that must contain the `id`. It returns a `Promise<TransportResponse<T>>`. As with `.save`, the store changes only when the response has no `error` and has `data`: the record with that `data`'s `id` is removed from the store (once it has synced), views update, and `message` is set. A response without `data` (such as `204 No Content`) or with an `error` leaves the store as it was, and comes back as `{ status }` or `{ error, status }`.
   > This is asynchronous, therefore, if you need the saving before something else, you must `await` its call.
 
 ```ts
@@ -596,6 +616,98 @@ accounts.patch({...account, accountName:'Updated Account Name'});
 accounts.remove(account);
 
 ```
+
+#### S3 uploads: `.s3`
+
+`.s3` uploads a form's files straight from the browser to S3 (or any S3-compatible store), through presigned URLs your server makes, then saves the record through the store. It takes [microform](https://steveesamson.github.io/microform)'s `files` as they come to a submit handler, so it fits microform and microkit forms, editors included.
+
+Set where your upload routes are, for every store on a transport or for one store:
+
+```ts
+Transport.configure({ BASE_URL: 'https://api.example.com', s3: '/uploads' });
+
+// This store's own routes; its options are merged over the transport's.
+const posts = useStore<Post>('posts', { s3: '/media' });
+```
+
+`s3` is the path of your routes under `BASE_URL`, or an `S3Options`:
+
+| Option             | Default                            | What it does                                                                         |
+| ------------------ | ---------------------------------- | ------------------------------------------------------------------------------------ |
+| `endpoint`         | required                           | Where the routes are, under `BASE_URL`.                                              |
+| `fileConcurrency`  | `3`                                | Files uploaded at once.                                                              |
+| `partConcurrency`  | `4`                                | Parts of one large file uploaded at once.                                            |
+| `maxRetries`       | `3`                                | Retries per request or part, for network errors, 5xx, 408 and 429.                   |
+| `retryBaseDelayMs` | `500`                              | The first retry waits about this long; each next one twice as long.                  |
+| `validate`         | none                               | `(file, { fileName, contentType }) => reason?`: turns a file away before it is sent. |
+| `resolveUrl`       | the server's `publicUrl`, else key | `(key, publicUrl) => url`: the URL put in place of the file's `blob:` URL.           |
+
+Then, in the submit handler:
+
+```ts
+import { useStore } from 'svesta';
+import type { FormSubmitData } from '@steveesamson/microform';
+
+const posts = useStore<Post>('posts');
+
+const onsubmit = async ({ data, files }: FormSubmitData) => {
+	const { data: saved, error } = await posts
+		// Upload files.pendings; every blob: URL in data becomes its uploaded URL.
+		.s3(files, data)
+		// Save through the store: the swapped data, or what you map it to.
+		.save((d) => ({
+			id: d.id,
+			title: d.title,
+			html: d.article,
+			json: d.article_json,
+			media: d.media
+		}))
+		// Once saved: delete files.removed and free the blob: previews (files.clear()).
+		.cleanup();
+	if (error) console.error(error);
+};
+```
+
+- **Nothing runs until the chain is awaited** (or `.then` is called), and it runs once. Add `.save` and `.cleanup` before awaiting it.
+- `.s3(files, data)` awaited on its own uploads and resolves with `{ data, status }`, `data` swapped, saving nothing. `.save()` with no argument saves the swapped data as it is.
+- **Swapping.** Every `blob:` URL is replaced wherever it is in `data`: strings (an editor's HTML), its JSON delta, nested objects and arrays. Items of a top-level `media` list whose file went up also become `{ type: 'url', uploaded: true }`, without `file`, so a later edit knows they are yours to delete once removed.
+- **Results** are a `TransportResponse`, the save's response once saved. Nothing throws:
+  - files failed to upload: `{ error, status, failures }`, and nothing is saved. The files that went up are kept, so running the chain again sends only the ones that failed.
+  - aborted through `signal`: `{ error: 'Upload aborted', status: 499 }`.
+  - the save failed: its response; nothing is deleted or cleared, so the form still shows its previews.
+  - the save went through but deleting `files.removed` did not: the save's response with `cleanupError`.
+- With no `files` (or nothing pending), it goes straight to `.save`.
+- **What reaches the store.** The store changes at one point only: the final `.save`, which is the store's own `.save` (see above). Every other request of the chain goes elsewhere and never touches the store:
+
+  | Request                                                                        | Sent with                           | Reaches the store                                           |
+  | ------------------------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------------- |
+  | `/presign`, `/multipart/sign-parts`, `/multipart/complete`, `/multipart/abort` | the transport's `.post`             | never: only the upload reads the answers                    |
+  | the file and part `PUT`s to the bucket                                         | `XMLHttpRequest`, not the transport | never                                                       |
+  | `.save(…)`                                                                     | the store's `.save`                 | as `.save` does: only a response with `data` and no `error` |
+  | `.cleanup()`'s `/delete`                                                       | the transport's `.post`             | never: a failure only sets `cleanupError`                   |
+
+  Awaited without `.save`, the chain changes nothing in the store: the swapped data is only returned. A failed upload stops the chain before the save, so nothing reaches the store either.
+
+- `.s3(files, data, { signal, onProgress })` takes an `AbortSignal` and a progress callback, called with `{ loadedBytes, totalBytes, percent, completedFiles, totalFiles }`.
+- It runs in the browser only; on the server it answers with an error.
+
+Small files go up in one `PUT`. Large ones, as your server decides, go up as a multipart upload: each part is signed just before it goes, several at once, with retries, and a failed multipart upload is aborted.
+
+Your server provides these routes under the endpoint. Each is a `POST` with a JSON body, made through the transport, so it gets its headers and `beforeSend` (your auth). The `PUT`s to the bucket get only the headers your server signed.
+
+| Route                   | Body                                               | Answer                                                                                                                                  |
+| ----------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `/presign`              | `{ fileName, contentType, size }`                  | `{ strategy: 'single', key, url, headers?, publicUrl? }` or `{ strategy: 'multipart', key, uploadId, partSize, partCount, publicUrl? }` |
+| `/multipart/sign-parts` | `{ key, uploadId, partNumbers }`                   | `{ urls: [{ partNumber, url }] }`                                                                                                       |
+| `/multipart/complete`   | `{ key, uploadId, parts: [{ partNumber, etag }] }` | `{ key, publicUrl? }`                                                                                                                   |
+| `/multipart/abort`      | `{ key, uploadId }`                                | anything, e.g. `204`                                                                                                                    |
+| `/delete`               | `{ urls }`                                         | anything, e.g. `204`. Check each URL is one of yours before deleting.                                                                   |
+
+An error answer is a non-2xx status, with a JSON body such as `{ "error": { "code": "FILE_TOO_LARGE", "message": "…" } }` for the message.
+
+The bucket's CORS config must allow `PUT` from your site and expose the `ETag` header (`"ExposeHeaders": ["ETag"]`): multipart uploads need each part's ETag.
+
+`UploadError`, `UploadBatchError`, `swapBlobUrls` and `isBlobUrl` are exported too, for handling errors and swapping URLs yourself.
 
 ### 4. Resource
 
