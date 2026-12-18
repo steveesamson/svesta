@@ -5,38 +5,10 @@
 	let { users }: Props = $props();
 </script>
 
-<ul class="directories">
+<ul class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
 	{#if users}
 		{#each users as user (user.id)}
 			<Item {...user} />
 		{/each}
 	{/if}
 </ul>
-
-<style>
-	.directories {
-		position: relative;
-		border: none;
-		list-style: none;
-		padding: 0;
-		margin: 16px auto;
-	}
-
-	@media screen and (min-width: 400px) {
-		.directories {
-			padding: 0 1rem;
-		}
-	}
-	@media screen and (min-width: 600px) {
-		.directories {
-			display: grid;
-			gap: 2px;
-			grid-template-columns: repeat(2, minmax(auto, 1fr));
-		}
-	}
-	@media screen and (min-width: 900px) {
-		.directories {
-			grid-template-columns: repeat(3, minmax(auto, 1fr));
-		}
-	}
-</style>

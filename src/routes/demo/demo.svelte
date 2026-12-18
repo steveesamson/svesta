@@ -32,43 +32,33 @@
 	{/if}
 
 	{#if error}
-		<p>Error:{error}</p>
+		<div role="alert" class="alert alert-error">Error: {error}</div>
 	{/if}
 
 	{#if data}
-		<div class="buttons">
-			<button onclick={users.prev} disabled={page === 1}> Previous page </button>
-			<button onclick={users.next} disabled={page === pages}> Next page </button>
-			<button onclick={users.more} disabled={page === pages}> More(append to view)... </button>
+		<div class="mt-4 flex flex-wrap justify-center gap-2">
+			<button class="btn btn-outline" onclick={users.prev} disabled={page === 1}>
+				Previous page
+			</button>
+			<button class="btn btn-outline" onclick={users.next} disabled={page === pages}>
+				Next page
+			</button>
+			<button class="btn btn-primary" onclick={users.more} disabled={page === pages}>
+				More (append to view)
+			</button>
 		</div>
 	{/if}
 {/snippet}
 
-<h1 class="header">
-	<strong>Svesta</strong> Demo
-</h1>
-<section>
+<h1><strong>svesta</strong> demo</h1>
+<section class="not-prose rounded-box border border-base-300 bg-base-200 p-4">
 	<Resource store={users} {resolve} />
 </section>
 
 <style>
-	:root {
-		--loader-color: lime;
-		--loader-background: #034;
-	}
-
-	.header {
-		padding: 1rem 0;
-	}
-	.buttons {
-		text-align: center;
-	}
-	button {
-		padding: 0.5rem 1rem;
-		border-radius: 5px;
-		border: 1px solid #ccc;
-		background-color: #fff;
-		cursor: pointer;
-		font-size: 16px;
+	/* Loader colours follow the site theme (daisyUI variables). */
+	section {
+		--loader-color: var(--color-primary);
+		--loader-background: var(--color-base-100);
 	}
 </style>

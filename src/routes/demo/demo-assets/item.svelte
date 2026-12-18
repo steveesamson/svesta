@@ -4,74 +4,16 @@
 	let { avatar, first_name, last_name, email }: User = $props();
 </script>
 
-<li class="directory">
-	<div class="image">
-		<img src={avatar} alt="user avatar" loading="lazy" />
+<li
+	class="flex items-center gap-3 rounded-box border border-base-300 bg-base-100 p-3 transition-colors hover:bg-base-300/40"
+>
+	<div class="avatar">
+		<div class="w-14 rounded-full ring-2 ring-primary ring-offset-2 ring-offset-base-100">
+			<img src={avatar} alt="user avatar" loading="lazy" />
+		</div>
 	</div>
-	<div class="detail">
-		<strong>{first_name} {last_name}</strong>
-		<em>{email}</em>
+	<div class="flex min-w-0 flex-col">
+		<strong class="truncate">{first_name} {last_name}</strong>
+		<span class="truncate text-sm text-base-content/60">{email}</span>
 	</div>
 </li>
-
-<style>
-	.directory {
-		display: flex;
-		justify-content: flex-start;
-		background-color: #fff;
-		border: 1px solid #fff;
-		margin: 1px 0;
-		padding: 0.5rem;
-		color: steelblue;
-		text-align: left;
-		box-shadow: 0px 2px 4px rgba(32, 32, 32, 0.11);
-		transition: all 0.37s ease-in-out;
-		cursor: pointer;
-	}
-	.directory:hover {
-		background-color: #eee;
-		border-color: #eee;
-	}
-
-	.image {
-		width: 60px;
-		min-width: 60px;
-		height: 60px;
-		min-height: 60px;
-		margin-right: 8px;
-		border: 2px solid steelblue;
-		background-color: #efefef;
-		border-radius: 50%;
-		overflow: hidden;
-	}
-	.detail {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-	}
-	.detail strong {
-		font-size: 18px;
-		margin-bottom: 8px;
-	}
-	.detail em {
-		font-size: 16px;
-		font-style: normal;
-		color: #666;
-	}
-	.image img {
-		width: 100%;
-		min-width: 100%;
-	}
-
-	@media screen and (min-width: 400px) {
-		.directory {
-			border-radius: 8px;
-		}
-	}
-	@media screen and (min-width: 600px) {
-		.directory {
-			margin: 0;
-		}
-	}
-</style>
