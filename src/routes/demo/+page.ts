@@ -6,7 +6,12 @@ import type { User } from './demo-assets/types.js';
 import type { StoreState } from '$lib/index.js';
 import { beforeSend } from './demo-assets/before-send.js';
 
-export const load: PageLoad = async ({ fetch }): Promise<StoreState<User[]>> => {
+export const load: PageLoad = async ({ fetch, parent }): Promise<StoreState<User[]>> => {
+	// In the browser, SvelteKit can run this load before +layout.ts has been
+	// imported, so Transport.configure({ BASE_URL }) may not have run yet.
+	// Waiting for the parent layout guarantees it has.
+	await parent();
+
 	// This could be happening on the server and we have a ref to a fetch
 	// implementation, let's use it by passing it to the configure
 	// method of Transport

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import './layout.css';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { LayoutProps } from './$types.js';
@@ -6,137 +7,49 @@
 
 	let { children, data }: LayoutProps = $props();
 
-	let path = page.url.pathname;
+	const links = [
+		{ href: '/', label: 'Home' },
+		{ href: '/demo', label: 'Demo' }
+	] as const;
+	// Route id of the current page, kept in sync as you navigate; marks the active nav link.
+	const path = $derived(page.route.id);
 </script>
 
-<header>
-	<nav>
-		<div>
-			<strong>Svesta</strong>
-			<em>Svelte state library: v{data.version}</em>
-		</div>
-		<a href={resolve('/')} title="Svesta Docs" class={{ active: path === '/' }}>Svesta Docs</a>
-		<a href={resolve('/demo')} title="Svesta Demo" class={{ active: path === '/demo' }}
-			>Svesta Demo</a
-		>
+<header class="sticky top-0 z-30 border-b border-base-300 bg-base-100/90 backdrop-blur">
+	<nav class="navbar mx-auto max-w-4xl gap-2 px-4">
+		<a href={resolve('/')} class="flex flex-1 items-baseline gap-2" aria-label="svesta home">
+			<span class="text-2xl font-bold tracking-tight">svesta</span>
+			<span class="badge badge-ghost badge-sm">v{data.version}</span>
+		</a>
+		<ul class="menu menu-horizontal gap-1 p-0">
+			{#each links as link (link.href)}
+				<li>
+					<a
+						href={resolve(link.href)}
+						class={[path === link.href && 'menu-active']}
+						aria-current={path === link.href ? 'page' : undefined}
+					>
+						{link.label}
+					</a>
+				</li>
+			{/each}
+		</ul>
 	</nav>
 </header>
-<main>
+
+<main class="mx-auto max-w-4xl px-4 py-10">
 	<Offline>
-		<p>You're offline.</p>
+		<div role="alert" class="mb-6 alert alert-warning">You're offline.</div>
 	</Offline>
-	{@render children()}
+	<!-- Typography for the markdown pages; live examples opt out with `not-prose`. -->
+	<article class="prose max-w-none prose-headings:scroll-mt-20 prose-pre:rounded-box">
+		{@render children()}
+	</article>
 </main>
 
-<style>
-	header {
-		background-color: #adbbc8;
-		/* background-color: #b5bccb; */
-	}
-	nav {
-		display: flex;
-		align-items: center;
-		padding: 0.5rem 1rem;
-	}
-	nav a {
-		color: #142f49;
-		text-decoration: none;
-		transition: all 0.37s ease-in-out;
-		font-weight: 600;
-	}
-	nav a.active,
-	nav a:hover {
-		text-decoration: underline;
-	}
-	nav a:first-of-type {
-		margin-inline-start: 1rem;
-	}
-	nav a:last-of-type {
-		margin-inline-start: 1rem;
-	}
-
-	nav div strong {
-		font-size: 2em;
-		font-weight: 700;
-		color: #142f49;
-	}
-	nav div em {
-		display: block;
-		text-align: center;
-		font-style: normal;
-	}
-	:global(body) {
-		/* background-color: #cbced5; */
-		padding: 0;
-		margin: 0;
-		font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-		background-color: #efefef;
-		width: 100%;
-		text-align: center;
-	}
-	:global(pre) {
-		padding: 1.5rem;
-		margin-block: 1.5rem;
-		margin-inline: 1rem;
-		max-inline-size: 100%;
-		border-radius: 0px;
-		tab-size: 2;
-		overflow-x: auto;
-	}
-	nav,
-	main {
-		margin-inline: auto;
-		width: 100%;
-		text-align: left;
-	}
-	main {
-		position: relative;
-		padding-block: 1rem;
-	}
-
-	:global(p),
-	:global(li) {
-		line-height: 1.65;
-		font-size: 1rem;
-	}
-	:global(p > code),
-	:global(li > code) {
-		font-weight: 600;
-		/* background-color: #b5bccb; */
-		background-color: #cbd4dc;
-		padding: 0.2rem 0.25rem;
-		border-radius: 5px;
-	}
-	:global(h1),
-	:global(h2),
-	:global(h3) {
-		margin-block-start: 3rem;
-		margin-inline: 1rem;
-	}
-
-	@media screen and (min-width: 600px) {
-		main,
-		nav {
-			width: min(100%, 60em);
-		}
-		nav {
-			padding: 0.5rem 3rem;
-		}
-		nav div strong {
-			font-size: 3em;
-		}
-		nav a:first-of-type {
-			margin-inline-start: auto;
-		}
-
-		:global(pre) {
-			border-radius: 8px;
-		}
-
-		:global(h1),
-		:global(h2),
-		:global(h3) {
-			margin-inline: 0;
-		}
-	}
-</style>
+<footer class="footer footer-center border-t border-base-300 p-6 text-sm text-base-content/60">
+	<p>
+		svesta v{data.version} ·
+		<a class="link" href="https://github.com/steveesamson/svesta">GitHub</a>
+	</p>
+</footer>
