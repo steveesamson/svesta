@@ -3,7 +3,7 @@ name: Prepare release
 # Step 1 of a release. Start it from the Actions tab and choose the bump.
 #
 # It checks the bump is allowed (scripts/release-check.mjs), bumps the version,
-# formats the docs, rebuilds the docs site with the new version, runs the
+# adds the docs for the new version (src/doc-versions/vX.Y.Z/), rebuilds the docs site with the new version, runs the
 # checks and opens a "Release vX.Y.Z" pull request. Merging that pull request
 # publishes to npm and creates the GitHub Release (publish.yml).
 #
@@ -68,17 +68,31 @@ jobs:
           cat "$RUNNER_TEMP/release-check.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
           exit $code
 
+      - name: Work out the new version
+        run: |
+          VERSION="$(node --input-type=module -e "
+            import { increment } from './scripts/lib/semver.mjs';
+            console.log(increment(process.env.BASE_VERSION, process.env.BUMP));
+          ")"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # Each release gets its own docs folder, src/doc-versions/vX.Y.Z/; older ones
+      # stay as they are. README.md is written into the new folder while package.json
+      # is still at the last release: docs:sync only writes a version newer than it.
+      - name: Add the docs for the new version
+        run: |
+          node scripts/docs-version.mjs "$VERSION" --released "$BASE_VERSION"
+          pnpm exec prettier --write README.md
+          pnpm docs:sync
+
       - name: Bump the version
         run: |
-          npm version "$BUMP" --no-git-tag-version
-          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          npm version "$VERSION" --no-git-tag-version
+          test "$(node -p "require('./package.json').version")" = "$VERSION"
 
-      # prebuild regenerates src/routes/+page.md from README.md; the build then
-      # writes docs/ with the new version.
-      - name: Format docs and rebuild the docs site
-        run: |
-          pnpm exec prettier --write README.md
-          pnpm build
+      # The build writes docs/ with the new version.
+      - name: Rebuild the docs site
+        run: pnpm build
 
       - run: pnpm run check
       - run: pnpm run lint
