@@ -1,8 +1,7 @@
-// Builds the docs site's home page (src/routes/+page.md) from README.md,
-// so the two never drift apart. README.md is the only file to edit.
+// Builds the docs page of the newest docs version (src/doc-versions/v<x.y.z>/docs.md)
+// from README.md, so the two never drift apart. README.md is the only file to edit.
 
 export const README_PATH = 'README.md';
-export const DOCS_PAGE_PATH = 'src/routes/+page.md';
 
 const HEAD = `<svelte:head>
 

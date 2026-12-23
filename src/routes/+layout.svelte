@@ -2,37 +2,61 @@
 	import './layout.css';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import type { LayoutProps } from './$types.js';
 	import Offline from '$lib/components/offline.svelte';
+	import { latest, versions } from '../doc-versions/index.js';
 
 	let { children, data }: LayoutProps = $props();
 
-	const links = [
-		{ href: '/', label: 'Home' },
-		{ href: '/demo', label: 'Demo' }
-	] as const;
 	// Route id of the current page, kept in sync as you navigate; marks the active nav link.
 	const path = $derived(page.route.id);
+	// The docs version on screen: the URL's, or the newest at `/` and on other pages.
+	const version = $derived(page.params.version ?? latest);
+
+	const showVersion = (event: Event & { currentTarget: HTMLSelectElement }) => {
+		const next = event.currentTarget.value;
+		if (next === latest) goto(resolve('/[[version]]', {}));
+		else goto(resolve('/[[version]]', { version: next }));
+	};
 </script>
 
 <header class="sticky top-0 z-30 border-b border-base-300 bg-base-100/90 backdrop-blur">
 	<nav class="navbar mx-auto max-w-4xl gap-2 px-4">
-		<a href={resolve('/')} class="flex flex-1 items-baseline gap-2" aria-label="svesta home">
+		<a
+			href={resolve('/[[version]]', {})}
+			class="flex flex-1 items-baseline gap-2"
+			aria-label="svesta home"
+		>
 			<span class="text-2xl font-bold tracking-tight">svesta</span>
-			<span class="badge badge-ghost badge-sm">v{data.version}</span>
 		</a>
+		<label class="flex items-center gap-1 text-sm">
+			<span class="sr-only">Docs version</span>
+			<select class="select w-auto select-sm" value={version} onchange={showVersion}>
+				{#each versions as v (v)}
+					<option value={v}>{v}{v === latest ? ' (latest)' : ''}</option>
+				{/each}
+			</select>
+		</label>
 		<ul class="menu menu-horizontal gap-1 p-0">
-			{#each links as link (link.href)}
-				<li>
-					<a
-						href={resolve(link.href)}
-						class={[path === link.href && 'menu-active']}
-						aria-current={path === link.href ? 'page' : undefined}
-					>
-						{link.label}
-					</a>
-				</li>
-			{/each}
+			<li>
+				<a
+					href={resolve('/[[version]]', {})}
+					class={[path === '/[[version]]' && 'menu-active']}
+					aria-current={path === '/[[version]]' ? 'page' : undefined}
+				>
+					Home
+				</a>
+			</li>
+			<li>
+				<a
+					href={resolve('/demo')}
+					class={[path === '/demo' && 'menu-active']}
+					aria-current={path === '/demo' ? 'page' : undefined}
+				>
+					Demo
+				</a>
+			</li>
 		</ul>
 	</nav>
 </header>
