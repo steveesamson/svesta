@@ -100,6 +100,7 @@ const getStore = <T extends WithID>({
 		insync = false;
 		offset = 0;
 		page = 1;
+		infinite = false; // replace the list, even after more()
 		searchTerm = s;
 		sync();
 	}, 500);
@@ -109,6 +110,7 @@ const getStore = <T extends WithID>({
 		insync = false;
 		offset = 0;
 		page = 1;
+		infinite = false; // replace the list, even after more()
 		filters = q;
 		sync();
 	};

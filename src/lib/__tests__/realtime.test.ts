@@ -125,4 +125,30 @@ describe('realtime requests', () => {
 		);
 		socket.handlers['disconnect'].call(socket, 'transport close');
 	});
+
+	it('sends GET params in the path, as over HTTP: appbee ignores the body of a GET', async () => {
+		const fetch = fakeFetch(() => ({ data: [] }));
+		const t = Transport.configure({
+			BASE_URL: 'http://api.test',
+			context: 'rt-query',
+			fetch,
+			realTime
+		});
+		const params = { limit: 1, title: 'B & C', tags: ['a', 'b'] };
+		await t.sync('/notes', 'get', params);
+		await t.switchToRealTime();
+		socket.handlers['connect'].call(socket);
+		socket.emit.mockClear();
+
+		void t.sync('/notes', 'get', params);
+		void t.sync('/notes', 'get');
+
+		const [method, message] = socket.emit.mock.calls[0];
+		expect(method).toBe('get');
+		expect(message).toEqual({
+			path: String(fetch.mock.calls[0][0]).replace('http://api.test', '')
+		});
+		expect(socket.emit.mock.calls[1][1]).toEqual({ path: '/notes' });
+		socket.handlers['disconnect'].call(socket, 'transport close');
+	});
 });
