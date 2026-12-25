@@ -3,13 +3,19 @@ import { mdsvex, escapeSvelte } from 'mdsvex';
 import shiki from 'shiki';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 
+// One highlighter for the whole build. Making one per code block loads every
+// grammar again each time, and with several docs versions the Oniguruma WASM
+// memory runs out mid-build (it fails as a regex compile error).
+/** @type {Promise<import('shiki').Highlighter> | undefined} */
+let highlighterPromise;
+const getHighlighter = () => (highlighterPromise ??= shiki.getHighlighter({ theme: 'poimandres' }));
+
 /** @type {import('mdsvex').MdsvexOptions} */
 const mdsvexOptions = {
 	extensions: ['.md'],
 	highlight: {
 		highlighter: async (code, lang = 'text') => {
-			const highlighter = await shiki.getHighlighter({ theme: 'poimandres' });
-			// const highlighter = await shiki.getHighlighter({ theme: 'one-dark-pro' })
+			const highlighter = await getHighlighter();
 			const html = escapeSvelte(highlighter.codeToHtml(code, { lang }));
 			return `{@html \`${html}\` }`;
 		}
