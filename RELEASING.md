@@ -59,12 +59,13 @@ If the check reports a change you have decided is not breaking in practice, reco
 {
 	"1.0.4": {
 		"api": [{ "export": "Store", "check": "input", "reason": "Why this is safe" }],
-		"tests": [{ "name": "Full test name from the report", "reason": "Why this is safe" }]
+		"tests": [{ "name": "Full test name from the report", "reason": "Why this is safe" }],
+		"commits": [{ "sha": "Full commit SHA", "reason": "Why this is safe" }]
 	}
 }
 ```
 
-`check` is `value`, `output` or `input`, as shown in the report.
+`check` is `value`, `output` or `input`, as shown in the report. A `commits` entry accepts a commit marked breaking; its `sha` must be the full SHA or at least its first 7 characters.
 
 ## Docs versions
 

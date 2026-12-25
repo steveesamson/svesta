@@ -36,5 +36,47 @@
 				"reason": "Follows from the Store.s3 addition: Resource's store prop is a Store. Stores from useStore are accepted as before."
 			}
 		]
+	},
+	"1.2.1": {
+		"commits": [
+			{
+				"sha": "bde1e85c801dbe492f5c181a04a939e39d5cbed2",
+				"reason": "store.s3 now calls /multipart/presign, /multipart/signparts and /multipart/delete, the routes appbee's use.media serves. Code that calls svesta is unchanged; only servers built for 1.2.1's S3 routes must move those three routes. Accepted for 1.3.0."
+			},
+			{
+				"sha": "f6caffec79f280cd576213347db76ad740b79f76",
+				"reason": "The realtime transport sends a socket request's body as body instead of data, to match appbee (steveesamson/appbee#100). Code that calls svesta is unchanged; it needs an appbee that reads body. Accepted for 1.3.0."
+			}
+		],
+		"tests": [
+			{
+				"name": "store.s3 uploads, swaps the blob: URLs and saves what save maps them to",
+				"reason": "Follows from the S3 route move: the 1.2.1 test expects the old route paths. Accepted for 1.3.0."
+			},
+			{
+				"name": "store.s3 awaited alone, uploads and resolves with the swapped data, saving nothing",
+				"reason": "Follows from the S3 route move: the 1.2.1 test expects the old route paths. Accepted for 1.3.0."
+			},
+			{
+				"name": "store.s3 config takes the store's endpoint over the transport's, as a path or options",
+				"reason": "Follows from the S3 route move: the 1.2.1 test expects the old route paths. Accepted for 1.3.0."
+			},
+			{
+				"name": "store.s3 multipart signs each part, uploads them and completes with their ETags in order",
+				"reason": "Follows from the S3 route move: the 1.2.1 test expects the old route paths. Accepted for 1.3.0."
+			},
+			{
+				"name": "store.s3 multipart aborts the multipart upload when a part fails",
+				"reason": "Follows from the S3 route move: the 1.2.1 test expects the old route paths. Accepted for 1.3.0."
+			},
+			{
+				"name": "store.s3 cleanup once saved, deletes files.removed and clears the files",
+				"reason": "Follows from the S3 route move: the 1.2.1 test expects the old route paths. Accepted for 1.3.0."
+			},
+			{
+				"name": "store.s3 cleanup keeps the save when deleting fails, and says so in cleanupError",
+				"reason": "Follows from the S3 route move: the 1.2.1 test expects the old route paths. Accepted for 1.3.0."
+			}
+		]
 	}
 }
