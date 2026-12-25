@@ -17,6 +17,10 @@ or
 pnpm add svesta
 ```
 
+## Upgrading from 1.2.1
+
+- **S3 uploads call new route paths.** `/presign` is now `/multipart/presign`, `/multipart/sign-parts` is now `/multipart/signparts`, and `/delete` is now `/multipart/delete`; `/multipart/complete` and `/multipart/abort` are unchanged. Move those three routes on your server, or use [appbee](https://steveesamson.github.io/appbee)'s `use.media`, which serves these paths. See [S3 uploads](#s3-uploads-s3).
+
 ## Upgrading from 1.0.4
 
 Code written for 1.0.4 keeps working without changes. A few behaviors changed, mostly bug fixes:
@@ -679,12 +683,12 @@ const onsubmit = async ({ data, files }: FormSubmitData) => {
 - With no `files` (or nothing pending), it goes straight to `.save`.
 - **What reaches the store.** The store changes at one point only: the final `.save`, which is the store's own `.save` (see above). Every other request of the chain goes elsewhere and never touches the store:
 
-  | Request                                                                        | Sent with                           | Reaches the store                                           |
-  | ------------------------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------------- |
-  | `/presign`, `/multipart/sign-parts`, `/multipart/complete`, `/multipart/abort` | the transport's `.post`             | never: only the upload reads the answers                    |
-  | the file and part `PUT`s to the bucket                                         | `XMLHttpRequest`, not the transport | never                                                       |
-  | `.save(…)`                                                                     | the store's `.save`                 | as `.save` does: only a response with `data` and no `error` |
-  | `.cleanup()`'s `/delete`                                                       | the transport's `.post`             | never: a failure only sets `cleanupError`                   |
+  | Request                                                                                 | Sent with                           | Reaches the store                                           |
+  | --------------------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------- |
+  | `/multipart/presign`, `/multipart/signparts`, `/multipart/complete`, `/multipart/abort` | the transport's `.post`             | never: only the upload reads the answers                    |
+  | the file and part `PUT`s to the bucket                                                  | `XMLHttpRequest`, not the transport | never                                                       |
+  | `.save(…)`                                                                              | the store's `.save`                 | as `.save` does: only a response with `data` and no `error` |
+  | `.cleanup()`'s `/multipart/delete`                                                      | the transport's `.post`             | never: a failure only sets `cleanupError`                   |
 
   Awaited without `.save`, the chain changes nothing in the store: the swapped data is only returned. A failed upload stops the chain before the save, so nothing reaches the store either.
 
@@ -695,13 +699,13 @@ Small files go up in one `PUT`. Large ones, as your server decides, go up as a m
 
 Your server provides these routes under the endpoint. Each is a `POST` with a JSON body, made through the transport, so it gets its headers and `beforeSend` (your auth). The `PUT`s to the bucket get only the headers your server signed.
 
-| Route                   | Body                                               | Answer                                                                                                                                  |
-| ----------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `/presign`              | `{ fileName, contentType, size }`                  | `{ strategy: 'single', key, url, headers?, publicUrl? }` or `{ strategy: 'multipart', key, uploadId, partSize, partCount, publicUrl? }` |
-| `/multipart/sign-parts` | `{ key, uploadId, partNumbers }`                   | `{ urls: [{ partNumber, url }] }`                                                                                                       |
-| `/multipart/complete`   | `{ key, uploadId, parts: [{ partNumber, etag }] }` | `{ key, publicUrl? }`                                                                                                                   |
-| `/multipart/abort`      | `{ key, uploadId }`                                | anything, e.g. `204`                                                                                                                    |
-| `/delete`               | `{ urls }`                                         | anything, e.g. `204`. Check each URL is one of yours before deleting.                                                                   |
+| Route                  | Body                                               | Answer                                                                                                                                  |
+| ---------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `/multipart/presign`   | `{ fileName, contentType, size }`                  | `{ strategy: 'single', key, url, headers?, publicUrl? }` or `{ strategy: 'multipart', key, uploadId, partSize, partCount, publicUrl? }` |
+| `/multipart/signparts` | `{ key, uploadId, partNumbers }`                   | `{ urls: [{ partNumber, url }] }`                                                                                                       |
+| `/multipart/complete`  | `{ key, uploadId, parts: [{ partNumber, etag }] }` | `{ key, publicUrl? }`                                                                                                                   |
+| `/multipart/abort`     | `{ key, uploadId }`                                | anything, e.g. `204`                                                                                                                    |
+| `/multipart/delete`    | `{ urls }`                                         | anything, e.g. `204`. Check each URL is one of yours before deleting.                                                                   |
 
 An error answer is a non-2xx status, with a JSON body such as `{ "error": { "code": "FILE_TOO_LARGE", "message": "…" } }` for the message.
 
