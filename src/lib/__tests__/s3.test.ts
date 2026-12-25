@@ -74,7 +74,7 @@ const serverFor = (
 			const [status, answer] = route(body);
 			return okResponse(answer, status);
 		}
-		if (path.endsWith('/presign')) {
+		if (path.endsWith('/multipart/presign')) {
 			n += 1;
 			return okResponse({
 				strategy: 'single',
@@ -85,7 +85,7 @@ const serverFor = (
 				publicUrl: `https://cdn.test/${body.fileName}`
 			});
 		}
-		if (path.endsWith('/delete')) return okResponse({}, 204);
+		if (path.endsWith('/multipart/delete')) return okResponse({}, 204);
 		// The resource: save echoes the record with an id.
 		if (saveFails) return okResponse({ error: 'db down' }, 500);
 		return okResponse({ data: { id: 1, ...(body.data ?? {}) } });
@@ -161,7 +161,7 @@ describe('store.s3', () => {
 			html: '<img src="https://cdn.test/a.png">',
 			json: JSON.stringify({ ops: [{ insert: { image: 'https://cdn.test/a.png' } }] })
 		});
-		expect(routeCalls('/uploads/presign')[0].body).toMatchObject({
+		expect(routeCalls('/uploads/multipart/presign')[0].body).toMatchObject({
 			fileName: 'a.png',
 			contentType: 'image/png',
 			size: 10
@@ -175,7 +175,7 @@ describe('store.s3', () => {
 		const { store, calls } = setup();
 		const res = await store.s3(formFiles({ 'blob:a': picked('a.png') }), { html: 'blob:a' });
 		expect(res).toEqual({ data: { html: 'https://cdn.test/a.png' }, status: 200 });
-		expect(calls.map((c) => c.path)).toEqual(['/uploads/presign']);
+		expect(calls.map((c) => c.path)).toEqual(['/uploads/multipart/presign']);
 	});
 
 	it("marks the media list's swapped items as uploaded, without their file", async () => {
@@ -218,7 +218,7 @@ describe('store.s3', () => {
 		const chain = store.s3(formFiles({ 'blob:a': picked('a.png') }), {});
 		await chain;
 		await chain;
-		expect(routeCalls('/presign')).toHaveLength(1);
+		expect(routeCalls('/multipart/presign')).toHaveLength(1);
 		expect(() => chain.save()).toThrow(/before awaiting/);
 	});
 });
@@ -227,14 +227,14 @@ describe('store.s3 config', () => {
 	it("takes the store's endpoint over the transport's, as a path or options", async () => {
 		const asPath = setup({ storeS3: '/media' });
 		await asPath.store.s3(formFiles({ 'blob:a': picked('a.png') }), {});
-		expect(asPath.routeCalls('/media/presign')).toHaveLength(1);
+		expect(asPath.routeCalls('/media/multipart/presign')).toHaveLength(1);
 
 		const merged = setup({
 			transportS3: { endpoint: '/uploads', resolveUrl: (key: string) => `https://img.test/${key}` },
 			storeS3: { endpoint: '/media' }
 		});
 		const res = await merged.store.s3(formFiles({ 'blob:a': picked('a.png') }), { src: 'blob:a' });
-		expect(merged.routeCalls('/media/presign')).toHaveLength(1);
+		expect(merged.routeCalls('/media/multipart/presign')).toHaveLength(1);
 		expect(res.data).toEqual({ src: 'https://img.test/k/a.png' });
 	});
 
@@ -248,7 +248,7 @@ describe('store.s3 config', () => {
 	it('sends the transport headers and beforeSend to your routes, never to the bucket', async () => {
 		const { store, routeCalls } = setup({ beforeSend: (h) => (h.authorization = 'Bearer t') });
 		await store.s3(formFiles({ 'blob:a': picked('a.png') }), {});
-		expect(routeCalls('/presign')[0].headers.authorization).toBe('Bearer t');
+		expect(routeCalls('/multipart/presign')[0].headers.authorization).toBe('Bearer t');
 		expect(puts[0].headers).toEqual({ 'Content-Type': 'image/png' });
 	});
 });
@@ -270,7 +270,11 @@ describe('store.s3 failures', () => {
 		answerPut = () => ({ status: 200 });
 		const second = await chain();
 		expect(second.data).toMatchObject({ a: 'https://cdn.test/a.png', b: 'https://cdn.test/b.png' });
-		expect(routeCalls('/presign').map((c) => c.body.fileName)).toEqual(['a.png', 'b.png', 'b.png']);
+		expect(routeCalls('/multipart/presign').map((c) => c.body.fileName)).toEqual([
+			'a.png',
+			'b.png',
+			'b.png'
+		]);
 	});
 
 	it('retries a PUT the bucket answered with a 5xx', async () => {
@@ -306,12 +310,12 @@ describe('store.s3 failures', () => {
 
 describe('store.s3 multipart', () => {
 	const multipart = (partSize: number, partCount: number) => ({
-		'/uploads/presign': () =>
+		'/uploads/multipart/presign': () =>
 			[200, { strategy: 'multipart', key: 'k/big', uploadId: 'u1', partSize, partCount }] as [
 				number,
 				Record<string, unknown>
 			],
-		'/uploads/multipart/sign-parts': (body: Record<string, unknown>) =>
+		'/uploads/multipart/signparts': (body: Record<string, unknown>) =>
 			[
 				200,
 				{
@@ -338,7 +342,7 @@ describe('store.s3 multipart', () => {
 
 		expect(res.data).toEqual({ src: 'https://cdn.test/big' });
 		expect(puts.map((p) => p.size).sort()).toEqual([2, 4, 4]);
-		expect(routeCalls('/sign-parts')).toHaveLength(3);
+		expect(routeCalls('/signparts')).toHaveLength(3);
 		expect(routeCalls('/complete')[0].body.parts).toEqual([
 			{ partNumber: 1, etag: '"e1"' },
 			{ partNumber: 2, etag: '"e2"' },
@@ -364,7 +368,7 @@ describe('store.s3 cleanup', () => {
 		const res = await store.s3(files, { src: 'blob:a' }).save().cleanup();
 		expect(res.error).toBeUndefined();
 		expect(res.cleanupError).toBeUndefined();
-		expect(routeCalls('/uploads/delete')[0].body).toMatchObject({
+		expect(routeCalls('/uploads/multipart/delete')[0].body).toMatchObject({
 			urls: ['https://cdn.test/old.png']
 		});
 		expect(files.clear).toHaveBeenCalledOnce();
@@ -375,13 +379,15 @@ describe('store.s3 cleanup', () => {
 		const files = formFiles({ 'blob:a': picked('a.png') }, ['https://cdn.test/old.png']);
 		const res = await store.s3(files, { src: 'blob:a' }).save().cleanup();
 		expect(res).toMatchObject({ error: 'db down', status: 500 });
-		expect(routeCalls('/delete')).toHaveLength(0);
+		expect(routeCalls('/multipart/delete')).toHaveLength(0);
 		expect(files.clear).not.toHaveBeenCalled();
 	});
 
 	it('keeps the save when deleting fails, and says so in cleanupError', async () => {
 		const { store } = setup({
-			routes: { '/uploads/delete': () => [403, { error: { code: 'DENIED', message: 'Nope' } }] }
+			routes: {
+				'/uploads/multipart/delete': () => [403, { error: { code: 'DENIED', message: 'Nope' } }]
+			}
 		});
 		const files = formFiles({}, ['https://cdn.test/old.png']);
 		const res = await store.s3(files, { title: 'x' }).save().cleanup();

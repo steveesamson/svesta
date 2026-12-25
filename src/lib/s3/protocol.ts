@@ -6,15 +6,15 @@
 
 export const ROUTES = {
 	/** Starts an upload: one presigned PUT for a small file, a multipart upload for a large one. */
-	presign: '/presign',
+	presign: '/multipart/presign',
 	/** Presigns the PUT of one or more parts of a multipart upload. */
-	signParts: '/multipart/sign-parts',
+	signParts: '/multipart/signparts',
 	/** Completes a multipart upload from its parts' ETags. */
 	complete: '/multipart/complete',
 	/** Aborts a multipart upload, freeing its parts. */
 	abort: '/multipart/abort',
 	/** Deletes uploaded files, by URL: the form's `files.removed`, once the save went through. */
-	delete: '/delete'
+	delete: '/multipart/delete'
 } as const;
 
 export interface PresignRequest {

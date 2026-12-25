@@ -37,7 +37,7 @@ const failed = (e: unknown): S3Response<never> => {
  *   the store. A failure ends the run here, before any save.
  * - save: `deps.save`, the store's own save. The only step that can change the store, and only
  *   for a reply with `data` and no `error`.
- * - cleanup: the uploader's `/delete` call (`transport.post`) and `files.clear()`. Never the
+ * - cleanup: the uploader's `/multipart/delete` call (`transport.post`) and `files.clear()`. Never the
  *   store; it runs only after a save without `error`.
  */
 export const s3Chain = <T extends WithID, D>(
