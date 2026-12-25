@@ -3,6 +3,7 @@ import { network } from './network.svelte.js';
 import type { Params, HTTPMethod, TransportResponse } from './types/index.js';
 import type { Comet, InternalTransportType } from './types/internal.js';
 import type { Socket } from 'socket.io-client';
+import { toQueryString } from './utils.js';
 
 export const useRealtime = async (
 	transport: InternalTransportType
@@ -28,11 +29,21 @@ export const useRealtime = async (
 				}
 				return new Promise<TransportResponse<K>>((resolve) => {
 					try {
-						// The request body, as fetch would send it; appbee reads it from `body`.
-						const body = { ...params, __client_time: new Date().toISOString() };
-						socket.emit(method, { path: url, body }, (m: TransportResponse<K>) => {
+						// As fetch would send it: a GET's params in the path, anything else's in `body`.
+						// appbee reads both there, and ignores the `body` of a GET.
+						let message: { path: string; body?: Params };
+						if (method.toLowerCase() === 'get') {
+							const qs = toQueryString(params);
+							message = { path: qs ? `${url}?${qs}` : url };
+						} else {
+							message = {
+								path: url,
+								body: { ...params, __client_time: new Date().toISOString() }
+							};
+						}
+						socket.emit(method, message, (m: TransportResponse<K>) => {
 							if (DEBUG) {
-								console.log('RealTime Result: ', { m, url, method, body });
+								console.log('RealTime Result: ', { m, method, ...message });
 							}
 							resolve(m);
 						});

@@ -17,6 +17,13 @@ or
 pnpm add svesta
 ```
 
+## Upgrading from 1.3.0
+
+Bug fixes only; no code changes are needed:
+
+- **Lists keep their filters, search and paging over the realtime socket.** A `GET`'s params now go in the path, as over HTTP. Before, they went in the message's `body`, which [appbee](https://steveesamson.github.io/appbee) ignores for a `GET`, so a store got every record once the socket connected.
+- **`.search` and `.filter` replace the list after `.more`.** Before, they added their results to it.
+
 ## Upgrading from 1.2.1
 
 - **S3 uploads call new route paths.** `/presign` is now `/multipart/presign`, `/multipart/sign-parts` is now `/multipart/signparts`, and `/delete` is now `/multipart/delete`; `/multipart/complete` and `/multipart/abort` are unchanged. Move those three routes on your server, or use [appbee](https://steveesamson.github.io/appbee)'s `use.media`, which serves these paths. See [S3 uploads](#s3-uploads-s3).
@@ -230,7 +237,7 @@ Requests and responses:
 
 `Transport` also exposes a `loading` flag. It is `true` while any request is in flight and goes back to `false` when the last one finishes, whether it succeeded or failed.
 
-With `realTime` set, requests go over the socket once it connects. If the socket disconnects, requests go over HTTP until it reconnects.
+With `realTime` set, requests go over the socket once it connects. A `GET` sends its params in the path (`{ path: '/users?limit=10' }`), as over HTTP; other requests send theirs in `body`. If the socket disconnects, requests go over HTTP until it reconnects.
 
 ### 2. Server-side rendering (SSR)
 
@@ -570,7 +577,7 @@ const targetAccount = await accounts.find(key:'accountId', value:12345);
 // Check and use targetAccount
 ```
 
-- `.filter`: This does filtering based on passed `query` param of type `Partial<T>`. `HTTP` request is involved. It returns a `void`. When this executes, it updates the store and notifies all views depending on the store for appropriate view updates. The filter stays in place for `.next`, `.prev`, `.more` and `.pageTo` until you call `.filter` again; call `.filter({})` to clear it.
+- `.filter`: This does filtering based on passed `query` param of type `Partial<T>`. `HTTP` request is involved. It returns a `void`. When this executes, it updates the store and notifies all views depending on the store for appropriate view updates. The filter stays in place for `.next`, `.prev`, `.more` and `.pageTo` until you call `.filter` again; call `.filter({})` to clear it. Like `.search`, it starts again from page 1 and replaces the list, even after `.more`.
 
 ```ts
 import { useStore } from 'svesta';

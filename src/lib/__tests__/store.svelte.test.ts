@@ -97,6 +97,47 @@ describe('useStore paging', () => {
 	});
 });
 
+describe('useStore after more()', () => {
+	const setup = async (context: string) => {
+		const fetch = fakeFetch(pageFromUrl);
+		Transport.configure({ BASE_URL: 'http://api.test', context, fetch });
+		const s = useStore<Item>(`${context}-items`, { transportContext: context });
+		await s.sync();
+		await s.more();
+		expect(s.result.data?.map(({ id }) => id)).toEqual([100, 200]);
+		return s;
+	};
+
+	it('replaces the list with the results of a search', async () => {
+		const s = await setup('more-search');
+		vi.useFakeTimers();
+
+		s.search('p1');
+		await vi.advanceTimersByTimeAsync(600);
+
+		expect(s.result.data?.map(({ id }) => id)).toEqual([100]);
+	});
+
+	it('replaces the list with the results of a filter', async () => {
+		const s = await setup('more-filter');
+
+		s.filter({ name: 'p1' });
+		await flush();
+
+		expect(s.result.data?.map(({ id }) => id)).toEqual([100]);
+	});
+
+	it('adds to the filtered list when more() is called again', async () => {
+		const s = await setup('more-again');
+
+		s.filter({ name: 'p' });
+		await flush();
+		await s.more();
+
+		expect(s.result.data?.map(({ id }) => id)).toEqual([100, 200]);
+	});
+});
+
 describe('useStore events', () => {
 	it('unsubscribes the right handler after an earlier one was removed', async () => {
 		const fetch = fakeFetch(() => ({ data: [], recordCount: 0, page: 1 }));
