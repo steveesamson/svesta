@@ -99,3 +99,30 @@ describe('realtime connection', () => {
 		expect(socket.disconnect).toHaveBeenCalledTimes(1);
 	});
 });
+
+describe('realtime requests', () => {
+	it('sends the request body as `body`, the key appbee reads', async () => {
+		const t = Transport.configure({
+			BASE_URL: 'http://api.test',
+			context: 'rt-body',
+			fetch: fakeFetch(),
+			realTime
+		});
+		await t.switchToRealTime();
+		socket.handlers['connect'].call(socket);
+		socket.emit.mockClear();
+
+		// The fake socket never answers, so the request is left pending.
+		void t.sync('/users', 'post', { data: { name: 'Ann' } });
+
+		expect(socket.emit).toHaveBeenCalledWith(
+			'post',
+			{
+				path: '/users',
+				body: { data: { name: 'Ann' }, __client_time: expect.any(String) }
+			},
+			expect.any(Function)
+		);
+		socket.handlers['disconnect'].call(socket, 'transport close');
+	});
+});
