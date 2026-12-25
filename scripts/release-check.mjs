@@ -51,9 +51,13 @@ const loadExceptions = async (/** @type {string} */ version) => {
 	try {
 		const all = JSON.parse(await readFile(EXCEPTIONS_FILE, 'utf8'));
 		const forVersion = all[version] ?? {};
-		return { api: forVersion.api ?? [], tests: forVersion.tests ?? [] };
+		return {
+			api: forVersion.api ?? [],
+			tests: forVersion.tests ?? [],
+			commits: forVersion.commits ?? []
+		};
 	} catch {
-		return { api: [], tests: [] };
+		return { api: [], tests: [], commits: [] };
 	}
 };
 
@@ -161,7 +165,13 @@ const main = async () => {
 					return { sha, message: message ?? '' };
 				});
 			for (const commit of breakingCommits(commits)) {
-				major.push(`Commit ${commit.sha.slice(0, 7)} is marked breaking: ${commit.note}`);
+				const exception = exceptions.commits.find(
+					(/** @type {{ sha: string }} */ e) =>
+						typeof e.sha === 'string' && e.sha.length >= 7 && commit.sha.startsWith(e.sha)
+				);
+				const text = `Commit ${commit.sha.slice(0, 7)} is marked breaking: ${commit.note}`;
+				if (exception) accepted.push(`${text} Accepted: ${exception.reason}`);
+				else major.push(text);
 			}
 
 			// 4. The old release's tests against the new code.
