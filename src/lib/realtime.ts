@@ -28,10 +28,11 @@ export const useRealtime = async (
 				}
 				return new Promise<TransportResponse<K>>((resolve) => {
 					try {
-						const data = { ...params, __client_time: new Date().toISOString() };
-						socket.emit(method, { path: url, data }, (m: TransportResponse<K>) => {
+						// The request body, as fetch would send it; appbee reads it from `body`.
+						const body = { ...params, __client_time: new Date().toISOString() };
+						socket.emit(method, { path: url, body }, (m: TransportResponse<K>) => {
 							if (DEBUG) {
-								console.log('RealTime Result: ', { m, url, method, data });
+								console.log('RealTime Result: ', { m, url, method, body });
 							}
 							resolve(m);
 						});
